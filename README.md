@@ -69,7 +69,7 @@ The plugin owns the data shape. `fixtures/sample-graph.json` is a copy of the pl
 | `src/bench.js`, `bench/bench.js` | The phone benchmark and its page. |
 | `dev/dev.js` | The dev page's host code. |
 | `build.js` | The build. |
-| `scripts/` | `release.js` (tag a release), `cas9_model.cjs` (rebuild the Cas9 model from the crystal structures), `sample_fold.cjs` (rebuild the sample fold). |
+| `scripts/` | `release.js` (tag a release), `mutate.cjs` (mutation testing, also run by the plugin: [docs/mutation-testing.md](docs/mutation-testing.md)), `cas9_model.cjs` (rebuild the Cas9 model from the crystal structures), `sample_fold.cjs` (rebuild the sample fold). |
 | `tests/` | `run.js` runs every `test_*.js`. `kit.js` is what they share (the checks, the dev page in headless Chrome). `can_fail.js` proves the tests can fail. `cdp.cjs` drives Chrome; it is a copy of the plugin repository's `tests/cdp.js`. |
 
 ## Runbook
@@ -129,6 +129,11 @@ Breaks one line of `src/` at a time, runs the test that should notice and expect
 | `FAIL - can-fail: "..." should be in src/... exactly once` | The guarded line was rewritten | Update that line of `tests/can_fail.js` |
 
 GitHub runs `npm test` on every pull request and every push to `main` (`.github/workflows/test.yml`). There a missing Chrome is a failure, not a skip.
+
+```
+npm run mutate -- src/modes.js
+```
+Mutation testing: every small change to a core file, to see which ones no test notices. GitHub runs it weekly. [docs/mutation-testing.md](docs/mutation-testing.md).
 
 ### Measure a phone
 ```
