@@ -22,6 +22,8 @@ export const SCAN_SHAPE = { guide: "string", where: "string", notes: "array" };
 // inputs.web (Food web): the plugin's VGScience.webForViews. level[i] is the trophic height of ids[i]; edges are [from, to] indexes into ids
 // (from links to, so rests on, to); stats are the web's figures.
 export const WEB_SHAPE = { ids: "array", level: "array", edges: "array", stats: "object" };
+// inputs.subway (Subway): the host's flat map. lines name their stops in track order; every stop has a station with its place seen from above.
+export const SUBWAY_SHAPE = { lines: "array", stations: "array" };
 export const THEME_TOKENS = ["bg", "fg", "muted", "accent", "warn", "palette"];
 
 const typeOf = v => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
@@ -72,6 +74,15 @@ export function checkInputs(view, data, inputs) {
     if (bad) out.push(`${bad} of inputs.web.edges don't name two of its ids`);
     for (const k of ["mean", "maxLevel", "incoherence"]) if (typeof w.stats[k] !== "number") out.push(`inputs.web.stats.${k} should be number, is ${typeOf(w.stats[k])}`);
     if (out.length) return out;
+  }
+  if (view === "subway") {
+    if (typeOf(inp.subway) !== "object") return out.concat(`inputs.subway should be object, is ${typeOf(inp.subway)}`);
+    part(out, "inputs.subway", inp.subway, SUBWAY_SHAPE);
+    if (typeOf(inp.subway.lines) !== "array" || typeOf(inp.subway.stations) !== "array") return out;
+    if (inp.subway.lines.some(l => typeof l.name !== "string" || !Array.isArray(l.stops))) return out.concat("inputs.subway.lines[] should be { c: number, name: string, stops: array }");
+    const at = new Set(inp.subway.stations.filter(s => typeof s.x === "number" && typeof s.y === "number").map(s => s.id));
+    const lost = inp.subway.lines.flatMap(l => l.stops).filter(id => !at.has(id)).length;
+    if (lost) out.push(`${lost} stops of inputs.subway have no station with an x and a y`);
   }
   if (view === "cas9" && inp.scan != null) {
     if (typeOf(inp.scan) !== "object") return [`inputs.scan should be object, is ${typeOf(inp.scan)}`];
