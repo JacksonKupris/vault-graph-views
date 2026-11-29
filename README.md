@@ -38,6 +38,7 @@ views.stat();                       // the view's one line of numbers, as text
 views.today();                      // { text, label, run } for the host's Today strip, or null
 views.keyAt(x, y);                  // what is under a point of the page: { kind, id, tip } or null
 views.snapshot();                   // the picture as a PNG data URL
+views.tilt(true);                   // Radar and Heat clock: lift into 3D (a drag turns it), false lays it flat; returns how it is
 views.dispose();                    // takes the canvas and the frame out and frees the GPU
 ```
 
@@ -47,6 +48,7 @@ views.dispose();                    // takes the canvas and the frame out and fr
 | `data` | The graph data the plugin's analysis writes (`nodes`, `links`, `clusters`, `wanted`, and `strand` for Genome fold). `src/contract.js` lists the fields the views read (`DATA_SHAPE`). |
 | `inputs` | What one view needs beyond the data: `fold` (the plugin's fold of the journals, `FOLD_SHAPE`), `scan` (a Guide scan's result, `SCAN_SHAPE`), `selected` (the note the host has selected). |
 | `onOpen(noteId)` | Called when a person clicks or taps a note, a day or a site. The host opens its one detail panel. Required. |
+| `onTilt(on)` | Optional. The person pressed a flat view's own Tilt or Flat button, so a host with its own 2D / 3D switch can follow. |
 | `onAction(name, detail)` | Called when a view asks for something the host owns; `detail` is set when the action names things (`add-link`: `{ from, to }`). Required for a view that lists actions. |
 | `theme` | `{ bg, fg, muted, accent, palette }` colours. Optional. |
 

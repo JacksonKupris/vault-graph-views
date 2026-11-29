@@ -39,5 +39,17 @@ try {
     await ev(`${V}.api.hold(); ${V}.api.setStep(0); ${V}.api.setStep(${V}.api.steps())`); await page.drawn();
     same("slime: the ring is still there after the labels are rebuilt (animation stopped)", await rings(), 1);
   }
+  // a big vault marks hundreds of notes: full rings bury the picture, so a crowd gets a small dot on each note instead
+  if (await page.mount("city") === null) {
+    await page.drawn();
+    const all = await ev("window.__DATA.nodes.map(n => n.id)");
+    await ev(`${V}.mark(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 2])))`); await page.drawn();
+    const sizes = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
+    ok(sizes.length > 30 && Math.max(...sizes) <= 10, `a crowd of marks is small dots (${sizes.length}, widest ${Math.max(...sizes)} px)`);
+    await page.shot("marks-crowd");
+    await ev(`${V}.mark({ ${JSON.stringify(all[0])}: 1 })`); await page.drawn();
+    const one = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
+    ok(one.length <= 1 && one.every(w => w >= 12), `a few marks are rings again (${one.join()})`);
+  }
 } catch (e) { ok(false, "threw: " + (e && e.stack || e)); }
 await page.close(); done();

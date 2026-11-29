@@ -51,13 +51,28 @@ try {
   ok(await page.press("Look straight down again"), "and a Flat button to come back");
   same("Flat looks straight down again", await ev(`${A}.tilted()`), false);
 
-  // a drag slides the screen and opens nothing
+  // flat, a drag slides the screen; in 3D it turns them, and flat again the compass is upright
   await ev("window.__opened = null");
-  const empty = (await page.grid(20)).find(p => !p.key), before = await ev(`${V}.turn()`);
+  const empty = (await page.grid(20)).find(p => !p.key), drag = () => page.drag(empty, { x: empty.x + 120, y: empty.y + 40 });
   ok(!!empty, "there is empty space to drag");
-  await page.drag(empty, { x: empty.x + 120, y: empty.y + 40 });
-  const after = await ev(`${V}.turn()`);
-  ok(after.yaw === before.yaw && !(await ev("window.__opened")), "a drag slides it (the compass stays) and opens nothing");
+  const before = await ev(`${V}.turn()`);
+  await drag();
+  let after = await ev(`${V}.turn()`);
+  ok(after.yaw === before.yaw && after.pitch === before.pitch && !(await ev("window.__opened")), "flat, a drag slides it (the compass stays) and opens nothing");
+  await ev("window.__tilts.length = 0");
+  same("the host can lift it into 3D", await ev(`${V}.tilt(true)`), true);
+  same("the button follows", await ev(`[...document.querySelectorAll(".vgv-frame button")].some(b => b.textContent === "Flat")`), true);
+  same("what the host asked for isn't reported back to it", await ev("window.__tilts"), []);
+  await drag();
+  after = await ev(`${V}.turn()`);
+  ok(Math.abs(after.yaw - before.yaw) > 0.5 && !(await ev("window.__opened")), `in 3D, a drag turns it (${before.yaw} to ${after.yaw}) and opens nothing`);
+  for (let i = 0; i < 4; i++) await page.drag(empty, { x: empty.x, y: empty.y + 200 });
+  same("dragged as far over as it goes, it is still in 3D", await ev(`${A}.tilted()`), true);
+  await drag();
+  ok((await ev(`${V}.turn()`)).yaw !== after.yaw, "and a drag still turns it");
+  ok(await page.press("Look straight down again"), "Flat is still offered");
+  same("a press of the view's own button is told to the host", await ev("window.__tilts"), [false]);
+  same("flat again, the compass is upright and it looks straight down", await ev(`(() => { const t = ${V}.turn(); return [t.yaw, t.pitch]; })()`), [0, 1.5]);
 
   // no open tasks: it says so, with a way on
   const all = await ev("window.__DATA");

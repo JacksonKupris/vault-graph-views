@@ -15,6 +15,7 @@ import { project } from "./pick.js";
 
 const css = (el, style) => { Object.assign(el.style, style); return el; };
 
+const CROWD = 30, DOT = 7;   // marks: above this many, dots of this many px
 export function makeFrame(el, t) {
   if (getComputedStyle(el).position === "static") el.style.position = "relative";
   const halo = `0 0 3px ${t.bg}, 0 0 3px ${t.bg}, 0 1px 2px ${t.bg}`;
@@ -88,16 +89,18 @@ export function makeFrame(el, t) {
     card(open) { cardOpen = !!open && !!info; drawCard(); this.controls(lastControls); },
     // text: what a ring means (null takes the legend item away); the rings themselves are placed by rings()
     mark(text) { markText = text || null; markLegend(); },
-    // items [{ at, r, n }]: a ring round each point (two rings when n > 1), kept where the point is now
+    // items [{ at, r, n }]: a ring round each point (two rings when n > 1), kept where the point is now. More than CROWD of them
+    // would bury the picture, so each becomes a small dot at its note's top right.
     rings(items, stage) {
       while (ringEls.length < items.length) { const e = make("div", { position: "absolute", left: "0", top: "0", borderRadius: "50%", boxSizing: "border-box", willChange: "transform" }, ringsEl); ringEls.push(e); }
-      const o = origin(stage);
+      const o = origin(stage), crowd = items.length > CROWD;
       ringEls.forEach((e, i) => {
         const it = items[i], p = it && project(stage, it.at);
         if (!p) { e.style.display = "none"; return; }
         p.x += o.x; p.y += o.y;
-        const r = Math.max(4, Math.min(24, it.r * p.px)) + 4, d = 2 * r + (it.n > 1 ? 8 : 0);
-        css(e, { display: "", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, boxShadow: it.n > 1 ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x - d / 2)}px, ${Math.round(p.y - d / 2)}px)` });
+        const r = Math.max(4, Math.min(24, it.r * p.px)) + 4, d = crowd ? DOT : 2 * r + (it.n > 1 ? 8 : 0);
+        if (crowd) { p.x += (r - 4) * 0.7; p.y -= (r - 4) * 0.7; }
+        css(e, { display: "", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, background: crowd ? t.warn : "", boxShadow: it.n > 1 && !crowd ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x - d / 2)}px, ${Math.round(p.y - d / 2)}px)` });
       });
     },
     controls(spec = {}) {
