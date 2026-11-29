@@ -10,6 +10,7 @@ import { special, hash } from "../notes.js";
 import { plural, clip } from "../text.js";
 
 export const RMAX = 18, RMIN = 2.5, HOLD_DAYS = 90, GREEN = "#22c55e", RED = "#f87171";
+export const TALLEST = 8, WIDEST = 1.1;   // a column and a blip stay in proportion to the screen, however many tasks a note holds
 // how far from the centre a task that has waited `days` sits: waiting a year or more is nearest the middle
 export const radiusOf = days => RMIN + (RMAX - RMIN) * (1 - Math.min(1, Math.log1p(Math.max(0, days)) / Math.log1p(365)));
 export const waited = n => (n.taskAge != null ? n.taskAge : n.age) || 0;
@@ -26,9 +27,11 @@ export function radarLayout(data) {
   let a0 = -Math.PI / 2;
   const sectors = keys.map((c, i) => { const span = (raw[i] / sum) * 2 * Math.PI, s = { cluster: c, name: names.get(c) || "No topic", a0, a1: a0 + span, n: groups.get(c).length }; a0 += span; return s; });
   const blips = [];
+  // 0.9 a task while the busiest note fits under TALLEST; past that, heights go by the square root so the quiet ones still show
+  const most = ns.reduce((m, n) => Math.max(m, n.tasks), 0), rise = t => (0.6 + 0.9 * most <= TALLEST ? 0.6 + 0.9 * t : 0.6 + (TALLEST - 0.6) * Math.sqrt(t / most));
   for (const s of sectors) for (const n of groups.get(s.cluster)) {
     const h = hash(n.id), a = s.a0 + (s.a1 - s.a0) * (0.1 + 0.8 * ((h % 100) / 100)), r = Math.max(RMIN * 0.6, Math.min(RMAX, radiusOf(waited(n)) + (((h >>> 7) % 41) - 20) / 20));
-    blips.push({ n, x: Math.cos(a) * r, z: Math.sin(a) * r, r: 0.28 + 0.16 * Math.sqrt(n.tasks), h: 0.6 + 0.9 * n.tasks, holding: waited(n) > HOLD_DAYS });
+    blips.push({ n, x: Math.cos(a) * r, z: Math.sin(a) * r, r: Math.min(WIDEST, 0.28 + 0.16 * Math.sqrt(n.tasks)), h: rise(n.tasks), holding: waited(n) > HOLD_DAYS });
   }
   return { blips, sectors, hold: radiusOf(HOLD_DAYS), tasks: ns.reduce((s, n) => s + n.tasks, 0), notes: ns.length };
 }
@@ -103,10 +106,10 @@ export const radar = {
     if (widest && L.sectors.length > 1) insights.push({ text: `${widest.name} holds the most notes with open tasks (${widest.n} of ${L.notes}).`, label: "Open its busiest", run: () => open(L.blips.filter(b => b.n.cluster === widest.cluster).sort((p, q) => q.n.tasks - p.n.tasks)[0].n.id) });
     frame.explain({
       plain: "Picture a radar screen. Every note with an open task is a blip. The longer its oldest task has waited, the closer to the middle it drifts, and inside the red ring it has been waiting more than three months.",
-      about: "Each topic has a slice of the screen and each note with open tasks is a blip in its slice. Distance from the centre is how long the oldest open task has waited (a year or more sits in the middle). The size of a blip, and the height of its column when you tilt, is how many open tasks it holds. Tick tasks off in the note and its blip drifts away or goes.",
+      about: "Each topic has a slice of the screen and each note with open tasks is a blip in its slice. Distance from the centre is how long the oldest open task has waited (a year or more sits in the middle). The size of a blip, and the height of its column when you tilt, grows with how many open tasks it holds. Tick tasks off in the note and its blip drifts away or goes.",
       legend: [{ color: GREEN, text: "note with open tasks" }, { color: RED, text: "oldest task 90+ days" }, { color: "#6b7280", text: "nearer the middle = waited longer" }], insights,
     });
-    const controls = () => frame.controls({ lines: [hold.length ? `${plural(hold.length, "note")} holding past ${HOLD_DAYS} days` : "Pick a blip to open its note"], buttons: [{ label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a blip becomes a column as tall as its task count", run: lift }, ...(hold.length ? [{ label: "Triage", title: "Go through the open tasks one by one", run: () => onAction("triage") }] : [])] });
+    const controls = () => frame.controls({ lines: [hold.length ? `${plural(hold.length, "note")} holding past ${HOLD_DAYS} days` : "Pick a blip to open its note"], buttons: [{ label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a blip becomes a column, taller with more open tasks", run: lift }, ...(hold.length ? [{ label: "Triage", title: "Go through the open tasks one by one", run: () => onAction("triage") }] : [])] });
     controls(); paint();
     const started = performance.now(); let timer = 0;
     const turn = t => { beam = (t * 0.5) % (2 * Math.PI); sweep.rotation.z = -beam; };
