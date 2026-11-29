@@ -12,6 +12,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BREAKS = [
   { what: "a flat view in 3D slides under a drag instead of turning", file: "src/orbit.js", from: "if (pan && !lifted) slide(dx, dy);", to: "if (pan) slide(dx, dy);", test: "test_radar.js" },
   { what: "the host is not told the view was tilted", file: "src/run.js", from: "if (o.onTilt) o.onTilt(orbit.tilted);", to: "", test: "test_clock.js" },
+  { what: "a narrow pane gets the big dots", file: "src/frame.js", from: "el.clientWidth < NARROW ? SMALL : DOT", to: "DOT", test: "test_marks.js" },
   { what: "a crowd of marks is drawn as full rings", file: "src/frame.js", from: "crowd = items.length > CROWD", to: "crowd = false", test: "test_marks.js" },
   { what: "a click on a note of the Notes view doesn't reach the host", file: "src/scenes/bodies.js", from: "click: k => onOpen(k.id)", to: "click: k => {}", test: "test_page.js" },
   { what: "a click on a match doesn't move Cas9 to it", file: "src/scenes/cas9.js", from: `if (L.hits.get(k.id) === "hit") { siteId = k.id; relayout(); } else words(); onOpen(k.id);`, to: "words(); onOpen(k.id);", test: "test_cas9.js" },
