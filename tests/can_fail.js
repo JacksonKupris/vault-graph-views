@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BREAKS = [
+  { what: "a flat view in 3D slides under a drag instead of turning", file: "src/orbit.js", from: "if (pan && !lifted) slide(dx, dy);", to: "if (pan) slide(dx, dy);", test: "test_radar.js" },
+  { what: "the host is not told the view was tilted", file: "src/run.js", from: "if (o.onTilt) o.onTilt(orbit.tilted);", to: "", test: "test_clock.js" },
+  { what: "a crowd of marks is drawn as full rings", file: "src/frame.js", from: "crowd = items.length > CROWD", to: "crowd = false", test: "test_marks.js" },
   { what: "a click on a note of the Notes view doesn't reach the host", file: "src/scenes/bodies.js", from: "click: k => onOpen(k.id)", to: "click: k => {}", test: "test_page.js" },
   { what: "a click on a match doesn't move Cas9 to it", file: "src/scenes/cas9.js", from: `if (L.hits.get(k.id) === "hit") { siteId = k.id; relayout(); } else words(); onOpen(k.id);`, to: "words(); onOpen(k.id);", test: "test_cas9.js" },
   { what: "pressing a note's name on the fold opens it without selecting it", file: "src/scenes/genome.js", from: "function open(id) { selected = id; paint();", to: "function open(id) { paint();", test: "test_genome.js" },
@@ -24,7 +27,7 @@ const BREAKS = [
   { what: "the still mode is kept among the modes", file: "src/modes.js", from: "if (values[k] < 1e-9) continue;", to: "", test: "test_modes.js" },
   { what: "a click on a note of the sheet doesn't reach the host", file: "src/scenes/modes.js", from: "function open(i) { selected = i; refresh(); shape(); invalidate(); onOpen(V.ids[i]); }", to: "function open(i) { selected = i; refresh(); shape(); invalidate(); }", test: "test_modesview.js" },
   { what: "the sheet's swing stays one height however long the layout is", file: "src/scenes/modes.js", from: "Math.max(RISE, SWING * Math.max(spanX, spanZ))", to: "RISE", test: "test_depth.js" },
-  { what: "City has no sky", file: "src/scenes/cyberpunk.js", from: "stage.sky({ top:", to: "(() => {})({ top:", test: "test_city.js" },
+  { what: "City has no sky", file: "src/scenes/cyberpunk.js", from: "stage.sky({ top: mix(", to: "(() => {})({ top: mix(", test: "test_city.js" },
   { what: "the camera frames the open ground, not the city", file: "src/scenes/cyberpunk.js", from: "ground.userData.backdrop = true;", to: "", test: "test_city.js" },
   { what: "the sheet keeps ringing under a finger", file: "src/scenes/modes.js", from: "if (playing && !touching) { const now", to: "if (playing) { const now", test: "test_modesview.js" },
   { what: "a tube never grows or thins toward the flow it carried", file: "src/physarum.js", from: "D[e] = Math.max(floor, D[e] + dt * (Math.abs(Q[e]) - D[e]));", to: "D[e] = Math.max(floor, D[e]);", test: "test_physarum.js" },

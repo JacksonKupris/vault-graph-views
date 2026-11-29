@@ -11,7 +11,7 @@ import { Mesh, InstancedMesh, SphereGeometry, CircleGeometry, MeshBasicMaterial,
 import { importanceOf, staleOf, special } from "../notes.js";
 import { plural, clip } from "../text.js";
 
-export const GAP = 4, SPREAD = 1.15, RELIED = 4, RED = "#f87171", UP = "#fde047", DOWN = "#22d3ee";
+export const GAP = 4, TALL = 1.3, SPREAD = 1.15, RELIED = 4, RED = "#f87171", UP = "#fde047", DOWN = "#22d3ee";
 const GOLDEN = 2.399963;
 
 // Where everything stands. Pure (no GPU), so tests check it.
@@ -29,11 +29,14 @@ export function webLayout(data, web) {
     list.sort((x, y) => x.cluster - y.cluster || importance(y) - importance(x));
     list.forEach((n, i) => {
       const lvl = web.level[at.get(n.id)], rad = SPREAD * Math.sqrt(i + 0.5) * 1.5, a = i * GOLDEN, reliedOn = (above.get(n.id) || []).length;
-      notes.push({ n, x: rad * Math.cos(a), z: rad * Math.sin(a), y: (lvl - 1) * GAP, r: 0.3 + 0.9 * Math.sqrt(Math.max(0, importance(n))), level: lvl, band: b, reliedOn, leansOn: (below.get(n.id) || []).length, endangered: reliedOn >= RELIED && stale(n) });
+      notes.push({ n, x: rad * Math.cos(a), z: rad * Math.sin(a), y: lvl - 1, r: 0.3 + 0.9 * Math.sqrt(Math.max(0, importance(n))), level: lvl, band: b, reliedOn, leansOn: (below.get(n.id) || []).length, endangered: reliedOn >= RELIED && stale(n) });
     });
   });
   const radius = Math.max(4, ...notes.map(t => Math.hypot(t.x, t.z))) + 2;
-  return { notes, bands: byBand.map(l => l.length), radius, up: id => above.get(id) || [], down: id => below.get(id) || [] };
+  // GAP apart in a small web; a wide one spreads its levels until the stack is TALL times the radius, so it never reads as a flat disc
+  const gap = Math.max(GAP, TALL * radius / (bands - 1));
+  for (const t of notes) t.y *= gap;
+  return { notes, bands: byBand.map(l => l.length), radius, gap, up: id => above.get(id) || [], down: id => below.get(id) || [] };
 }
 
 const mix = (a, b, f) => new Color(a).lerp(new Color(b), f);
@@ -55,7 +58,7 @@ export const foodweb = {
     const plates = L.bands.map((c, b) => {
       if (!c) return null;
       const m = add(new Mesh(new CircleGeometry(L.radius, 48), new MeshBasicMaterial({ color: mix(theme.palette[b % theme.palette.length], theme.bg, 0.9), transparent: true, opacity: 0.55, side: DoubleSide })));
-      m.rotation.x = -Math.PI / 2; m.position.y = b * GAP - 0.4; m.frustumCulled = false; return m;
+      m.rotation.x = -Math.PI / 2; m.position.y = b * L.gap - 0.4; m.frustumCulled = false; return m;
     });
     const balls = add(new InstancedMesh(new SphereGeometry(1, 14, 10), new MeshBasicMaterial(), T.length)); balls.frustumCulled = false;
     const mk = c => add(new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: c, transparent: true, opacity: 0.9 })));
@@ -76,7 +79,7 @@ export const foodweb = {
       if (f) { const a = byId.get(f); L.up(f).forEach(id => byId.has(id) && seg(byId.get(id), a, u)); L.down(f).forEach(id => byId.has(id) && seg(a, byId.get(id), d)); }
       upLines.geometry.setAttribute("position", new Float32BufferAttribute(u, 3)); upLines.visible = u.length > 0;
       downLines.geometry.setAttribute("position", new Float32BufferAttribute(d, 3)); downLines.visible = d.length > 0;
-      const labels = L.bands.map((c, b) => (c ? { text: `${b === 0 ? "Level 1 · the base" : "Level " + (b + 1)} (${c})`, at: [-L.radius, b * GAP, 0], color: "#bbf7d0" } : null)).filter(Boolean);
+      const labels = L.bands.map((c, b) => (c ? { text: `${b === 0 ? "Level 1 · the base" : "Level " + (b + 1)} (${c})`, at: [-L.radius, b * L.gap, 0], color: "#bbf7d0" } : null)).filter(Boolean);
       if (f) { const t = byId.get(f); labels.unshift({ text: clip(name(t), 34), at: [t.x, t.y + t.r, t.z], strong: true, dy: -18, run: () => open(f), title: `Open ${name(t)}` }); }
       frame.labels(labels); frame.stat(stat());
     }

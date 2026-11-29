@@ -94,6 +94,7 @@ export function makeFrame(el, t) {
     rings(items, stage) {
       while (ringEls.length < items.length) { const e = make("div", { position: "absolute", left: "0", top: "0", borderRadius: "50%", boxSizing: "border-box", willChange: "transform" }, ringsEl); ringEls.push(e); }
       const o = origin(stage), crowd = items.length > CROWD;
+      const key = legendEl.querySelector(".vgv-mark i"); if (key) key.style.background = crowd ? t.warn : "";   // the legend matches: a dot or a ring
       ringEls.forEach((e, i) => {
         const it = items[i], p = it && project(stage, it.at);
         if (!p) { e.style.display = "none"; return; }
