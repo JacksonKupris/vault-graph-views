@@ -89,6 +89,21 @@ try {
   same("a press of the view's own button is told to the host", await ev("window.__tilts"), [false]);
   same("flat again, the compass is upright and it looks straight down", await ev(`(() => { const t = ${V}.turn(); return [t.yaw, t.pitch]; })()`), [0, 1.5]);
 
+  // a pane that turns from wide to tall (or back) needs the dials stacked the other way: the view says so, and the host mounts it again
+  const shape = async (width, height) => { await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await ev(`new Promise(r => setTimeout(r, 200))`); await ev(`${V}.resize()`); await page.drawn(); };
+  await shape(1200, 700); await page.mount("clock");
+  same("mounted wide, the dials sit side by side and fit", await ev(`[${A}.vertical(), ${V}.fits()]`), [false, true]);
+  await shape(390, 800);
+  same("narrowed while open, they no longer fit", await ev(`${V}.fits()`), false);
+  await page.mount("clock");
+  same("mounted again, they are stacked and fit", await ev(`[${A}.vertical(), ${V}.fits()]`), [true, true]);
+  await shape(1200, 700);
+  same("and widened again, they no longer fit", await ev(`${V}.fits()`), false);
+  await page.mount("radar");
+  await shape(390, 800);
+  same("a view with one arrangement always fits", await ev(`${V}.fits()`), true);
+  await shape(1200, 700);
+
   const all = await ev("window.__DATA");
   same("a vault without a rhythm mounts", await page.mount("clock", undefined, { ...all, rhythm: {} }), null);
   ok((await text(".vgv-controls")).includes("There is no pattern to show yet."), "it says there is nothing to show");

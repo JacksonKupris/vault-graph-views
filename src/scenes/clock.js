@@ -155,6 +155,7 @@ export const clock = {
         return best && best.k > 0 ? { text: `It is ${WD[w]}: ${clip(best.r.name, 30)} usually comes up most on this day (${Math.round(best.k * 100)}% of its mentions)`, label: n ? "Open note" : "Show ring", run: () => (n ? onOpen(n.id) : pick(best.r.cluster)) } : null;
       },
       relabel: () => controls(),
+      fits: aspect => (aspect < 1) === vertical,
       api: { beadScale: () => beads[0].scale.x, layout: () => L, focus: () => focus, hovered: () => hovered, tilted: () => orbit.tilted, rings: () => L.rings.length, cells: () => L.cells.length, vertical: () => vertical, cell: (d, r, s) => cellOf.get(`${d}:${r}:${s}`), top: () => top && top.cluster },
       dispose() {},
     };
