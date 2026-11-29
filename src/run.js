@@ -5,6 +5,7 @@
 //   hover(key)     optional: the pointer is over one (or null)
 //   update(inputs) the host's state changed (a new scan, a selection)
 //   frame()        optional: once before every drawn frame
+//   fits(aspect)   optional: false when the pane's shape now calls for another arrangement than the one built
 //   stat()         its one-line summary; today() { text, label, run } or null; api: what its test reads
 // It draws only when something changed (a turn, a click, an update), not every frame.
 import { makeStage } from "./stage.js";
@@ -50,6 +51,8 @@ export function runScene(el, def, o) {
   return {
     view: def.id,
     resize() { stage.resize(); invalidate(); },
+    // false after a resize that calls for another arrangement (the Heat clock's dials, side by side or stacked): mount it again
+    fits: () => !scene.fits || scene.fits(stage.camera.aspect || 1),
     // what is under a point of the page (client coordinates): { kind, id, tip } or null. kind "note" is a note's id;
     // a scene names its other kinds (a day, a loop). Clicks, hover and tests all go through keyAt.
     keyAt,
