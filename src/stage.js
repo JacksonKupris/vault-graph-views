@@ -10,7 +10,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null } = {}) {
+export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false } = {}) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
   renderer.setClearColor(new Color(t.bg));
@@ -46,7 +46,9 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   const centre = new Vector3(), tmp = new Vector3(), box = new Box3(), at = new Vector3(), mat = new Matrix4(), corner = new Vector3(); let fitK = 1, seen = "";
   // a backdrop (the sky, the ground under a city: userData.backdrop) is not what the scene holds: it is never framed or measured
   const holds = () => { let n = 0; scene.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints) && !o.userData.backdrop) n += 1 + (o.isInstancedMesh ? o.count : 0) + (o.geometry && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0); }); return n; };
-  const mid = v => { v.sort((p, q) => p - q); const n = v.length; return (v[Math.floor(n * 0.02)] + v[Math.min(n - 1, Math.floor(n * 0.98))]) / 2; };
+  // whole: a scene where nothing is a stray (every Subway line is read) is framed to hold all of it
+  const low = whole ? 0 : 0.02, high = whole ? 1 : 0.98;
+  const mid = v => { v.sort((p, q) => p - q); const n = v.length; return (v[Math.floor(n * low)] + v[Math.min(n - 1, Math.floor(n * high))]) / 2; };
   function fit(homeDist) {
     scene.updateMatrixWorld(true);   // a scaled or turned parent (the Cas9 model) must be in place before it is measured
     const pts = [];
@@ -59,7 +61,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     const good = pts.filter(p => Number.isFinite(p.x + p.y + p.z));
     if (!good.length) { centre.set(0, 0, 0); fitK = 1; return; }
     centre.set(mid(good.map(p => p.x)), mid(good.map(p => p.y)), mid(good.map(p => p.z)));
-    const d = good.map(p => p.distanceTo(centre)).sort((p, q) => p - q), r = d[Math.min(d.length - 1, Math.floor(d.length * 0.98))] * 1.05;
+    const d = good.map(p => p.distanceTo(centre)).sort((p, q) => p - q), r = d[Math.min(d.length - 1, Math.floor(d.length * high))] * (whole ? 1.18 : 1.05);
     if (!(r > 0)) { fitK = 1; return; }
     fitK = Math.max(0.3, Math.min(30, (2.4 * r) / homeDist));   // 2.4 radii back fits a sphere in a 50 degree view
   }
