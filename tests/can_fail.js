@@ -11,6 +11,7 @@ import { build } from "../build.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BREAKS = [
+  { what: "Radar's columns grow without limit and tower over the screen", file: "src/scenes/radar.js", from: "h: rise(n.tasks),", to: "h: 0.6 + 0.9 * n.tasks,", test: "test_radar.js" },
   { what: "a flat view in 3D slides under a drag instead of turning", file: "src/orbit.js", from: "if (pan && !lifted) slide(dx, dy);", to: "if (pan) slide(dx, dy);", test: "test_radar.js" },
   { what: "the host is not told the view was tilted", file: "src/run.js", from: "if (o.onTilt) o.onTilt(orbit.tilted);", to: "", test: "test_clock.js" },
   { what: "a narrow pane gets the big dots", file: "src/frame.js", from: "el.clientWidth < NARROW ? SMALL : DOT", to: "DOT", test: "test_marks.js" },

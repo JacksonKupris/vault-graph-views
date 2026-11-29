@@ -3,7 +3,7 @@
 // and with no open tasks it says so.
 //   node tests/test_radar.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { radarLayout, radiusOf, HOLD_DAYS } from "../src/scenes/radar.js";
+import { radarLayout, radiusOf, HOLD_DAYS, RMAX, TALLEST, WIDEST } from "../src/scenes/radar.js";
 
 const NAME = "radar", { ok, same, done } = checks(NAME);
 const N = (id, extra) => ({ id, name: id, cluster: 0, age: 1, tasks: 0, ...extra });
@@ -16,6 +16,11 @@ same("holding is waiting past the limit (taskAge, else age)", [by("a").holding, 
 ok(radiusOf(HOLD_DAYS) > radiusOf(400) && radiusOf(HOLD_DAYS) < radiusOf(5), "the red ring lies between a year and a few days");
 same("a slice per topic, biggest first, filling the circle", [L.sectors.map(s => s.cluster), Math.abs(L.sectors[L.sectors.length - 1].a1 - L.sectors[0].a0 - 2 * Math.PI) < 1e-9], [[0, 1], true]);
 ok(by("a").h > by("b").h, "more open tasks make a taller column");
+// a real vault has notes with hundreds of tasks: no column may tower over the screen or blip cover its neighbours
+const counts = [1, 2, 3, 7, 15, 38, 120, 420], many = radarLayout({ ...data, nodes: counts.map((tasks, i) => N("m" + i, { tasks, taskAge: 30 })) }), tall = counts.map((_, i) => many.blips.find(b => b.n.id === "m" + i));
+ok(TALLEST < RMAX && tall.every(b => b.h <= TALLEST + 1e-9), `the tallest column stays within the screen's reach: ${Math.max(...tall.map(b => b.h)).toFixed(1)}`);
+ok(tall.every((b, i) => !i || b.h > tall[i - 1].h), "and more tasks is still taller, however many there are");
+ok(tall.every(b => b.r <= WIDEST), `no blip is wider than the limit: ${Math.max(...tall.map(b => b.r)).toFixed(1)}`);
 
 const page = await openDev();
 if (!page) { done(); skip(NAME); }
@@ -45,7 +50,7 @@ try {
 
   // flat to 3D and back
   same("it opens flat", await ev(`${A}.tilted()`), false);
-  ok(await page.press("Tilt into 3D: a blip becomes a column as tall as its task count"), "there is a Tilt button");
+  ok(await page.press("Tilt into 3D: a blip becomes a column, taller with more open tasks"), "there is a Tilt button");
   same("Tilt lifts it into 3D", await ev(`${A}.tilted()`), true);
   await page.drawn(); await page.shot("radar-tilted");
   ok(await page.press("Look straight down again"), "and a Flat button to come back");
