@@ -41,7 +41,7 @@ export const clock = {
   id: "clock", name: "Heat clock", hint: "When each topic comes up: weekday and month dials, hotter = more mentions",
   home: { yaw: 0, pitch: 1.5, dist: 60, min: 20, max: 140, minPitch: 0.55, maxPitch: 1.5, pan: true }, stage: { fog: false, ambient: 1, glow: { strength: 0.3, radius: 0.4, threshold: 0.8 } },
   actions: ["graph"],
-  build({ stage, frame, orbit, data, inputs, onOpen, onAction, theme, invalidate }) {
+  build({ stage, frame, orbit, lift, data, inputs, onOpen, onAction, theme, invalidate }) {
     const vertical = (stage.camera.aspect || 1) < 1, L = clockLayout(data, inputs.now || new Date(), vertical), add = o => { stage.scene.add(o); return o; };
     if (L.rings.length < 1) {
       const stat = () => "No weekday or month pattern yet";
@@ -137,7 +137,7 @@ export const clock = {
       frame.controls({ lines: [focus != null ? `${byRing.get(focus).name}` : "Pick a ring to see its topic"], buttons: [
         ...(n ? [{ label: `Open ${clip(n.name, 18)}`, title: `Open ${n.name}, the topic's most linked note`, run: () => onOpen(n.id) }] : []),
         ...(focus != null ? [{ label: "Clear", title: "Show every topic again", run: () => pick(focus) }] : []),
-        { label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a cell is as tall as its heat", run: () => { orbit.tilt(); controls(); } }] });
+        { label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a cell is as tall as its heat", run: lift }] });
     }
     controls(); paint();
     const top = L.rings[L.rings.length - 1];
@@ -154,6 +154,7 @@ export const clock = {
         const w = L.now.wd, best = L.rings.map(r => ({ r, k: r.wd[w] / r.tot })).sort((a, b) => b.k - a.k)[0], n = best && notesOf(best.r.cluster)[0];
         return best && best.k > 0 ? { text: `It is ${WD[w]}: ${clip(best.r.name, 30)} usually comes up most on this day (${Math.round(best.k * 100)}% of its mentions)`, label: n ? "Open note" : "Show ring", run: () => (n ? onOpen(n.id) : pick(best.r.cluster)) } : null;
       },
+      relabel: () => controls(),
       api: { beadScale: () => beads[0].scale.x, layout: () => L, focus: () => focus, hovered: () => hovered, tilted: () => orbit.tilted, rings: () => L.rings.length, cells: () => L.cells.length, vertical: () => vertical, cell: (d, r, s) => cellOf.get(`${d}:${r}:${s}`), top: () => top && top.cluster },
       dispose() {},
     };

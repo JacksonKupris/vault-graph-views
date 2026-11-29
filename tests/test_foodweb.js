@@ -22,6 +22,12 @@ same("what rests on a note is the notes that link to it", [L.up("c").sort(), L.d
 same("a note counts the notes resting on it", [by("c").reliedOn, by("b").reliedOn, by("a").leansOn], [4, 1, 2]);
 same("only a stale note that four rest on is endangered", L.notes.filter(t => t.endangered).map(t => t.n.id), ["c"]);
 same("a note not stale is not endangered however many rest on it", webLayout({ ...data, nodes: nodes.map(n => (n.id === "c" ? { ...n, age: 3 } : n)) }, web).notes.filter(t => t.endangered).length, 0);
+// a big vault: the layers are wide, so they stand further apart, or the stack is a flat disc however it is turned
+{
+  const ids = Array.from({ length: 600 }, (_, i) => "n" + i), level = ids.map((_, i) => 1 + (i % 4));
+  const big = webLayout({ ...data, nodes: ids.map(id => ({ ...nodes[0], id })) }, { ...web, ids, level, edges: [] }), tall = Math.max(...big.notes.map(t => t.y));
+  ok(tall >= big.radius, `600 notes in 4 levels stand ${tall.toFixed(1)} high on a radius of ${big.radius.toFixed(1)}`);
+}
 
 same("the contract accepts the web", checkInputs("foodweb", data, { web }), []);
 ok(checkInputs("foodweb", data, {}).some(p => p.includes("inputs.web should be object")), "the contract says when the web is missing");

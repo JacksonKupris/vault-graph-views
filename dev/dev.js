@@ -1,6 +1,6 @@
 // The dev page: what a host does, in the least code. /dev.html?view=bodies|cas9|genome|cones|loadpaths|modes|slime&guide=text
 // window.__DATA is the sample graph and window.__FOLD the sample fold, window.__WEB the sample Food web (build.js puts them in the page).
-// For the tests: window.__views (the mounted view), __opened, __actions, __error, and __mount(view, inputs, data) to mount again.
+// For the tests: window.__views (the mounted view), __opened, __actions, __tilts, __error, and __mount(view, inputs, data) to mount again.
 (() => {
   const V = VaultGraphViews, host = document.getElementById("host"), q = new URLSearchParams(location.search);
   const bar = document.createElement("div");
@@ -9,6 +9,7 @@
   const said = document.createElement("span");
   said.id = "said";
   window.__actions = [];
+  window.__tilts = [];
   // a stand-in for the plugin's Guide scan: the notes whose name has the guide (exact), or its first word (a look-alike)
   const scanFor = guide => {
     if (!guide) return undefined;
@@ -25,6 +26,7 @@
         view, data: data || window.__DATA,
         inputs: inputs || (view === "genome" ? { fold: window.__FOLD } : view === "foodweb" ? { web: window.__WEB } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {}),
         onOpen(id) { window.__opened = id; said.textContent = "Open: " + id; },
+        onTilt(on) { window.__tilts.push(on); },
         onAction(name, detail) { window.__actions.push(name); window.__actionDetail = detail || null; said.textContent = "Action: " + name; },
       });
     } catch (e) {

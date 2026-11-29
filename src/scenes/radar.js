@@ -37,7 +37,7 @@ export const radar = {
   id: "radar", name: "Radar", hint: "Open tasks as blips by how long they've waited; red = 90+ days",
   home: { yaw: 0, pitch: 1.5, dist: 46, min: 14, max: 110, minPitch: 0.55, maxPitch: 1.5, pan: true }, stage: { fog: false, ambient: 1, glow: { strength: 0.7, radius: 0.5, threshold: 0.4 } },
   actions: ["graph", "triage"],
-  build({ stage, frame, orbit, data, inputs, onOpen, onAction, theme, invalidate }) {
+  build({ stage, frame, orbit, lift, data, inputs, onOpen, onAction, theme, invalidate }) {
     const L = radarLayout(data), byId = new Map(L.blips.map(b => [b.n.id, b])), add = o => { stage.scene.add(o); return o; };
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const flat = o => { o.rotation.x = -Math.PI / 2; return o; };
@@ -106,7 +106,7 @@ export const radar = {
       about: "Each topic has a slice of the screen and each note with open tasks is a blip in its slice. Distance from the centre is how long the oldest open task has waited (a year or more sits in the middle). The size of a blip, and the height of its column when you tilt, is how many open tasks it holds. Tick tasks off in the note and its blip drifts away or goes.",
       legend: [{ color: GREEN, text: "note with open tasks" }, { color: RED, text: "oldest task 90+ days" }, { color: "#6b7280", text: "nearer the middle = waited longer" }], insights,
     });
-    const controls = () => frame.controls({ lines: [hold.length ? `${plural(hold.length, "note")} holding past ${HOLD_DAYS} days` : "Pick a blip to open its note"], buttons: [{ label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a blip becomes a column as tall as its task count", run: () => { orbit.tilt(); controls(); } }, ...(hold.length ? [{ label: "Triage", title: "Go through the open tasks one by one", run: () => onAction("triage") }] : [])] });
+    const controls = () => frame.controls({ lines: [hold.length ? `${plural(hold.length, "note")} holding past ${HOLD_DAYS} days` : "Pick a blip to open its note"], buttons: [{ label: orbit.tilted ? "Flat" : "Tilt", title: orbit.tilted ? "Look straight down again" : "Tilt into 3D: a blip becomes a column as tall as its task count", run: lift }, ...(hold.length ? [{ label: "Triage", title: "Go through the open tasks one by one", run: () => onAction("triage") }] : [])] });
     controls(); paint();
     const started = performance.now(); let timer = 0;
     const turn = t => { beam = (t * 0.5) % (2 * Math.PI); sweep.rotation.z = -beam; };
@@ -120,6 +120,7 @@ export const radar = {
       frame() { if (held) return; turn((performance.now() - started) / 1000); recolour(); clearTimeout(timer); timer = setTimeout(invalidate, 33); },
       stat,
       today: () => (hold.length ? { text: `${plural(hold.length, "note")} ${hold.length === 1 ? "has" : "have"} tasks waiting ${HOLD_DAYS}+ days · oldest: ${clip(oldest.n.name, 30)} (${waited(oldest.n)} days)`, label: "Triage", run: () => onAction("triage") } : null),
+      relabel: () => controls(),
       api: { layout: () => L, selected: () => selected, hold() { held = true; invalidate(); }, blips: () => L.blips.length, holding: () => hold.length, tilted: () => orbit.tilted },
       dispose() { held = true; clearTimeout(timer); },
     };
