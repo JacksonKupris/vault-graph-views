@@ -3,7 +3,7 @@
 // it says what it needs.
 //   node tests/test_subway.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { subwayLayout, legs, RADIUS } from "../src/scenes/subway.js";
+import { subwayLayout, legs, RADIUS, R_MIN, R_MAX, CONNECTS } from "../src/scenes/subway.js";
 import { check, checkInputs } from "../src/contract.js";
 
 const NAME = "subway", { ok, same, done } = checks(NAME);
@@ -20,6 +20,17 @@ same("a note two lines share, or a bridge note, connects topics", L.stations.fil
 ok(st("b").r > st("a").r, "a note named in recent dailies is bigger");
 ok(Math.max(...L.stations.map(s => Math.hypot(s.x, s.z))) <= RADIUS + 1e-6, "the map fits the radius");
 ok(L.lines.every(l => l.track.every(p => p[1] === l.y)), "a line's track stays on its level");
+// a real map: 16 lines, busy notes packed close together beside one far-off pair
+{
+  const ids = Array.from({ length: 48 }, (_, i) => "n" + i), busy = { nodes: ids.map(id => N(id, { recent: 30 })), links: [], clusters: [], wanted: [] };
+  const at = ids.map((id, i) => ({ id, x: i < 46 ? (i % 8) * 12 : 300 + (i - 46) * 40, y: i < 46 ? Math.floor(i / 8) * 12 : 300 }));
+  const real = subwayLayout(busy, { lines: Array.from({ length: 16 }, (_, c) => ({ c, name: "L" + c, stops: ids.slice(c * 3, c * 3 + 3) })), stations: at });
+  const by = new Map(real.stations.map(s => [s.id, s]));
+  const touching = real.lines.flatMap(l => l.stops.slice(1).map((id, i) => [by.get(l.stops[i]), by.get(id)])).filter(([p, q]) => p.r * (p.connects ? CONNECTS : 1) + q.r * (q.connects ? CONNECTS : 1) > Math.hypot(p.x - q.x, p.z - q.z));
+  same("next stations on a line don't swallow the track between them", touching.length, 0);
+  ok(real.stations.every(s => s.r >= R_MIN && s.r <= R_MAX), `and every station can still be seen (${Math.min(...real.stations.map(s => s.r)).toFixed(2)} to ${Math.max(...real.stations.map(s => s.r)).toFixed(2)})`);
+  ok(15 * real.gap <= RADIUS * 1.2, `sixteen levels are not a tower taller than the map is wide (${(15 * real.gap).toFixed(0)} high, ${RADIUS * 2} across)`);
+}
 same("track runs diagonal first, then straight", legs([0, 0], [3, 1]), [[1, 1], [3, 1]]);
 
 same("the contract accepts the map", checkInputs("subway", data, { subway: { ...map, lines: map.lines.slice(0, 2) } }), []);
@@ -56,6 +67,14 @@ try {
   await page.shot("subway-line");
   ok(await page.press(`Line: ${await ev(`${A}.layout().lines[${A}.only()].name`)}. Clear`), "the chip offers the way back");
   same("to every line", [await ev(`${A}.only()`), await text(".vgv-stat")], [null, all]);
+
+  // one small topic far from the rest, as on a real map: the opening view still holds every station
+  const ids = Array.from({ length: 150 }, (_, i) => "m" + i), many = { nodes: ids.map(id => N(id)), links: [], clusters: [], wanted: [] };
+  const stations = ids.map((id, i) => ({ id, x: i < 147 ? (i % 14) * 20 : 130 + (i - 147) * 30, y: i < 147 ? Math.floor(i / 14) * 20 : 520 + (i - 147) * 60 }));
+  same("the far map mounts", await page.mount("subway", { subway: { lines: Array.from({ length: 15 }, (_, c) => ({ c, name: "L" + c, stops: ids.slice(c * 10, c * 10 + 10) })), stations } }, many), null);
+  await page.drawn();
+  const off = await ev(`(() => { const b = document.querySelector("canvas").getBoundingClientRect(); return ${A}.layout().stations.filter(s => s.ys.some(y => { const p = ${V}.pageAt([s.x, y, s.z]); return !p || p.x < b.left || p.x > b.right || p.y < b.top || p.y > b.bottom - b.height * 0.1; })).map(s => s.id); })()`);
+  same("every station is on screen when it opens, clear of the line of help along the bottom", off, []);
 
   same("a missing map is named", (await page.mount("subway", {})) || "", "vault-graph-views: inputs.subway should be object, is undefined");
   same("no lines mount", await page.mount("subway", { subway: { lines: [], stations: [] } }), null);

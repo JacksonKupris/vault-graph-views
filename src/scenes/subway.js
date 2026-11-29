@@ -8,7 +8,9 @@
 import { InstancedMesh, SphereGeometry, CylinderGeometry, MeshBasicMaterial, Matrix4, Color, Vector3, Quaternion } from "three";
 import { plural, clip } from "../text.js";
 
-export const RADIUS = 18, TALL = 1.3, GAP_MIN = 2.4, GAP_MAX = 7;
+export const RADIUS = 18, TALL = 1.15, GAP_MIN = 1.3, GAP_MAX = 7;
+// a station's size, before a station that connects topics is drawn CONNECTS times bigger
+export const R_MIN = 0.16, R_MAX = 0.55, CONNECTS = 1.25;
 const WHITE = "#f8fafc";
 
 // track runs diagonal first, then straight, as on the flat map: the corner and the end of one hop
@@ -36,9 +38,12 @@ export function subwayLayout(data, map) {
     });
     return { c: l.c, name: l.name, y, stops: l.stops, track };
   });
+  // how far each station is from the nearest next one on any of its lines: what it may grow into
+  const room = new Map();
+  for (const l of kept) l.stops.forEach((id, j) => { if (!j) return; const p = place(id), o = place(l.stops[j - 1]), d = Math.hypot(p[0] - o[0], p[1] - o[1]); for (const k2 of [id, l.stops[j - 1]]) room.set(k2, Math.min(room.has(k2) ? room.get(k2) : Infinity, d)); });
   const stations = used.map(id => {
     const n = byId.get(id), on = lines.map((l, i) => (l.stops.includes(id) ? i : -1)).filter(i => i >= 0), [x, z] = place(id);
-    return { id, n, x, z, lines: on, ys: on.map(i => lines[i].y), r: 0.36 + Math.min(0.45, (n.recent || 0) * 0.04), connects: on.length > 1 || !!n.bridge };
+    return { id, n, x, z, lines: on, ys: on.map(i => lines[i].y), r: Math.max(R_MIN, Math.min(R_MAX, 0.26 + (n.recent || 0) * 0.02, (room.get(id) * 0.45) / CONNECTS)), connects: on.length > 1 || !!n.bridge };
   });
   return { lines, stations, gap, radius: RADIUS };
 }
@@ -47,7 +52,7 @@ const mix = (a, b, f) => new Color(a).lerp(new Color(b), f);
 
 export const subway = {
   id: "subway", name: "Subway", hint: "Each topic as a line of its notes, one line to a level; shafts join the notes two lines share",
-  home: { yaw: 0.5, pitch: 0.45, dist: 46, min: 8, max: 160 }, stage: { fog: [80, 240], ambient: 0.6 },
+  home: { yaw: 0.5, pitch: 0.45, dist: 46, min: 8, max: 160 }, stage: { fog: [80, 240], ambient: 0.6, whole: true },
   actions: ["graph"],
   build({ stage, frame, data, inputs, onOpen, onAction, theme, invalidate }) {
     const L = subwayLayout(data, inputs.subway), add = o => { stage.scene.add(o); o.frustumCulled = false; return o; };
@@ -70,7 +75,7 @@ export const subway = {
       a.set(...p.from); b.set(...p.to); dir.subVectors(b, a); const len = dir.length();
       track.setMatrixAt(i, m4.compose(mid.addVectors(a, b).multiplyScalar(0.5), q.setFromUnitVectors(UP, len ? dir.normalize() : UP), size.set(p.r, Math.max(1e-3, len), p.r)));
     });
-    stops.forEach((t, i) => { const r = t.s.r * (t.s.connects ? 1.25 : 1); balls.setMatrixAt(i, m4.makeScale(r, r, r).setPosition(t.s.x, t.y, t.s.z)); });
+    stops.forEach((t, i) => { const r = t.s.r * (t.s.connects ? CONNECTS : 1); balls.setMatrixAt(i, m4.makeScale(r, r, r).setPosition(t.s.x, t.y, t.s.z)); });
 
     let selected = inputs.selected && byId.has(inputs.selected) ? inputs.selected : null, hovered = null, only = null;
     const focus = () => hovered || selected, connects = L.stations.filter(s => s.connects);

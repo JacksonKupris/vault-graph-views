@@ -48,6 +48,8 @@ const BREAKS = [
   { what: "the City draws a topic's map as a spire, not a town hall", file: "src/scenes/cyberpunk.js", from: "cityLayout(data, { hall: look.hall })", to: "cityLayout(data)", test: "test_city.js" },
   { what: "the City has no cranes", file: "src/scenes/city.js", from: "hall: true, cranes: true,", to: "hall: true, cranes: false,", test: "test_city.js" },
   { what: "the Subway puts every line on one level", file: "src/scenes/subway.js", from: "const y = (kept.length - 1 - i) * gap", to: "const y = 0", test: "test_subway.js" },
+  { what: "the Subway leaves a far-off line off the screen", file: "src/scenes/subway.js", from: "ambient: 0.6, whole: true", to: "ambient: 0.6", test: "test_subway.js" },
+  { what: "a busy Subway station swallows its track", file: "src/scenes/subway.js", from: ", (room.get(id) * 0.45) / CONNECTS", to: "", test: "test_subway.js" },
   { what: "a Subway line's name shows nothing alone", file: "src/scenes/subway.js", from: "only = only === i ? null : i;", to: "only = null;", test: "test_subway.js" },
   { what: "the Food web calls a note endangered however few notes rest on it", file: "src/scenes/foodweb.js", from: "reliedOn >= RELIED && stale(n)", to: "reliedOn >= 0 && stale(n)", test: "test_foodweb.js" },
   { what: "the Atom puts a note two links away on the first shell", file: "src/scenes/atom.js", from: "dist.get(id) === k + 1", to: "dist.get(id) >= k + 1", test: "test_atom.js" },
