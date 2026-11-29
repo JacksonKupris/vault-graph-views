@@ -47,6 +47,10 @@ try {
     const sizes = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
     ok(sizes.length > 30 && Math.max(...sizes) <= 10, `a crowd of marks is small dots (${sizes.length}, widest ${Math.max(...sizes)} px)`);
     await page.shot("marks-crowd");
+    // a phone-sized pane has less room, so the dots are smaller still
+    await ev(`(() => { document.querySelector(".vgv-frame").parentElement.style.width = "390px"; ${V}.resize(); ${V}.mark(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 2]))); })()`); await page.drawn();
+    const narrow = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
+    ok(narrow.length > 30 && Math.max(...narrow) <= 5, `in a narrow pane the dots are smaller (${narrow.length}, widest ${Math.max(...narrow)} px)`);
     await ev(`${V}.mark({ ${JSON.stringify(all[0])}: 1 })`); await page.drawn();
     const one = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
     ok(one.length <= 1 && one.every(w => w >= 12), `a few marks are rings again (${one.join()})`);
