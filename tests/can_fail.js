@@ -47,6 +47,8 @@ const BREAKS = [
   { what: "a note of any age carries the City's crane", file: "src/scenes/cyberpunk.js", from: "bornAt(t) >= week)", to: "bornAt(t) >= 0)", test: "test_city.js" },
   { what: "the City draws a topic's map as a spire, not a town hall", file: "src/scenes/cyberpunk.js", from: "cityLayout(data, { hall: look.hall })", to: "cityLayout(data)", test: "test_city.js" },
   { what: "the City has no cranes", file: "src/scenes/city.js", from: "hall: true, cranes: true,", to: "hall: true, cranes: false,", test: "test_city.js" },
+  { what: "the Subway puts every line on one level", file: "src/scenes/subway.js", from: "const y = (kept.length - 1 - i) * gap", to: "const y = 0", test: "test_subway.js" },
+  { what: "a Subway line's name shows nothing alone", file: "src/scenes/subway.js", from: "only = only === i ? null : i;", to: "only = null;", test: "test_subway.js" },
   { what: "the Food web calls a note endangered however few notes rest on it", file: "src/scenes/foodweb.js", from: "reliedOn >= RELIED && stale(n)", to: "reliedOn >= 0 && stale(n)", test: "test_foodweb.js" },
   { what: "the Atom puts a note two links away on the first shell", file: "src/scenes/atom.js", from: "dist.get(id) === k + 1", to: "dist.get(id) >= k + 1", test: "test_atom.js" },
   { what: "the Station docks a note the hub doesn't link with", file: "src/scenes/station.js", from: "(near.has(n.id) ? all.docked", to: "(inTopic.has(n.id) ? all.docked", test: "test_station.js" },
