@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { build } from "../build.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BREAKS = [
@@ -82,5 +83,7 @@ for (const b of BREAKS) {
   else if (r.status === 0) { bad++; console.log(`FAIL - can-fail: with the code broken so that ${b.what}, ${b.test} still passes.`); }
   else console.log(`ok - ${b.test} fails when ${b.what}:\n     ${(out.split("\n").find(l => l.startsWith("  ")) || out.trim().split("\n").pop() || "").trim().slice(0, 200)}`);
 }
+// the tests build what they open, so dist/ is left made from the last broken source: build it again from the restored one
+await build();
 console.log(bad ? `\n${bad} of the breaks went unnoticed or couldn't be made.` : "\nEvery break was noticed. src/ is as it was.");
 process.exit(bad ? 1 : 0);
