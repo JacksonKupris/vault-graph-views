@@ -76,6 +76,13 @@ const BREAKS = [
   { what: "the fast scorer takes a vault in two pieces as one", file: "src/simulate.js", from: "new Set(component(n, bars)).size !== 1) return null;", to: "false) return null;", test: "test_simulate.js" },
   { what: "Add link doesn't tell the host", file: "src/scenes/slime.js", from: 'explain(); onAction("add-link", { from: r.from, to: r.to }); }', to: "explain(); }", test: "test_slimeview.js" },
   { what: "a declined link stays in the list", file: "src/scenes/slime.js", from: 'run: () => { gone.add(k); explain(); onAction("decline-link"', to: 'run: () => { explain(); onAction("decline-link"', test: "test_slimeview.js" },
+  { what: "a picked note's unrelated notes stay inside its cones", file: "src/scenes/cones.js", from: "Math.max(r, cone + 2 + 3 * v)", to: "r", test: "test_cones.js" },
+  { what: "a cone is drawn on a side that holds nothing", file: "src/scenes/cones.js", from: "if (h < 0.5 || !holds) continue;", to: "if (h < 0.5) continue;", test: "test_cones.js" },
+  { what: "a busy stretch of days gets only its share of the calendar", file: "src/scenes/cones.js", from: "0.35 * ((days[i] - first) / Math.max(last - first, 1)) + 0.65 * (n ? i / n : 0)", to: "(days[i] - first) / Math.max(last - first, 1)", test: "test_cones.js" },
+  { what: "laid flat, Light cones keeps its height", file: "src/scenes/cones.js", from: "const wanted = () => (flat ? flatL.pos : L.pos);", to: "const wanted = () => L.pos;", test: "test_cones.js" },
+  { what: "the links of a picked note's cones are not drawn", file: "src/scenes/cones.js", from: "if (!litPairs.length) return;", to: "return;", test: "test_cones.js" },
+  { what: "lane names share one height on a phone and hide each other", file: "src/scenes/cones.js", from: "{ dy: -(i % 3) * 22 }", to: "{ dy: 0 }", test: "test_cones.js" },
+  { what: "Light cones has no scale of dates", file: "src/scenes/cones.js", from: "periods.forEach((p, i) => labels.push(", to: "[].forEach((p, i) => labels.push(", test: "test_cones.js" },
 ];
 
 const only = process.argv[2];

@@ -5,7 +5,7 @@
 //   hover(key)     optional: the pointer is over one (or null)
 //   update(inputs) the host's state changed (a new scan, a selection)
 //   frame()        optional: once before every drawn frame
-//   reach(aspect)  optional: how far back the opening view stands to fill a pane of that shape
+//   reach(aspect)  optional: how far back the opening view stands to fill a pane of that shape (null: as usual)
 //   fits(aspect)   optional: false when the pane's shape now calls for another arrangement than the one built
 //   stat()         its one-line summary; today() { text, label, run } or null; api: what its test reads
 // It draws only when something changed (a turn, a click, an update), not every frame.
