@@ -50,7 +50,8 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   // whole: a scene where nothing is a stray (every Subway line is read) is framed to hold all of it
   const low = whole ? 0 : 0.02, high = whole ? 1 : 0.98;
   const mid = v => { v.sort((p, q) => p - q); const n = v.length; return (v[Math.floor(n * low)] + v[Math.min(n - 1, Math.floor(n * high))]) / 2; };
-  function fit(homeDist) {
+  // a point for each instance and the eight corners of each other mesh, line or cloud: what fit() and extent() measure
+  function drawn() {
     scene.updateMatrixWorld(true);   // a scaled or turned parent (the Cas9 model) must be in place before it is measured
     const pts = [];
     scene.traverse(o => {
@@ -58,8 +59,11 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mat); pts.push(at.setFromMatrixPosition(mat).applyMatrix4(o.matrixWorld).clone()); }
       else { box.makeEmpty().expandByObject(o); if (!box.isEmpty()) for (let k = 0; k < 8; k++) pts.push(corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).clone()); }
     });
+    return pts.filter(p => Number.isFinite(p.x + p.y + p.z));
+  }
+  function fit(homeDist) {
+    const good = drawn();
     seen = holds();
-    const good = pts.filter(p => Number.isFinite(p.x + p.y + p.z));
     if (!good.length) { centre.set(0, 0, 0); fitK = 1; return; }
     centre.set(mid(good.map(p => p.x)), mid(good.map(p => p.y)), mid(good.map(p => p.z)));
     const d = good.map(p => p.distanceTo(centre)).sort((p, q) => p - q), r = d[Math.min(d.length - 1, Math.floor(d.length * high))] * (whole ? 1.18 : 1.05);
@@ -69,6 +73,17 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   let dome = null;
   return {
     renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
+    // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }
+    // in CSS pixels, cut to the canvas, strays left out as in fit(). null when nothing is in front of the camera.
+    extent() {
+      camera.updateMatrixWorld();
+      const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight, xs = [], ys = [];
+      for (const p of drawn()) { p.applyMatrix4(camera.matrixWorldInverse); if (-p.z <= camera.near) continue; p.applyMatrix4(camera.projectionMatrix); xs.push(((p.x + 1) / 2) * w); ys.push(((1 - p.y) / 2) * h); }
+      if (!xs.length) return null;
+      const range = (v, end) => { v.sort((a, b) => a - b); return [v[Math.floor(v.length * low)], v[Math.min(v.length - 1, Math.floor(v.length * high))]].map(n => Math.max(0, Math.min(end, n))); };
+      const [left, right] = range(xs, w), [top, bottom] = range(ys, h);
+      return { left, top, right, bottom, width: w, height: h };
+    },
     // on a page taller than it is wide (a phone) the camera stands further back, so a scene fits the width too;
     // the fog stands back with it, or the scene would fade into it
     // long: seen from far off through a narrow lens (the same size on screen, next to no perspective)
@@ -103,6 +118,13 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       renderer.setClearColor(a); if (fog) scene.fog.color.copy(a);
     },
     render() { if (composer) composer.render(); else renderer.render(scene, camera); },
+    // one frame, counted: draw calls and triangles of every pass, and the time until the drawing has finished
+    cost() {
+      const info = renderer.info; info.autoReset = false; info.reset();
+      const t = performance.now(); this.render(); renderer.getContext().finish();
+      const out = { calls: info.render.calls, triangles: info.render.triangles, ms: performance.now() - t };
+      info.autoReset = true; return out;
+    },
     // the picture as a PNG data URL: drawn and read in one step, since WebGL clears its buffer after a frame is shown
     snapshot() { this.render(); return renderer.domElement.toDataURL("image/png"); },
     dispose() {

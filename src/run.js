@@ -67,6 +67,9 @@ export function runScene(el, def, o) {
     // how the view is turned now; with { yaw, pitch, dist } (any of them), turns it there
     turn(next) { if (next) orbit.set(next); return { yaw: orbit.yaw, pitch: orbit.pitch, dist: orbit.dist }; },
     snapshot() { settle(); return stage.snapshot(); },
+    // for the pass rules and the contact sheet: where the model sits on the canvas, and what one frame costs to draw
+    extent() { settle(); return stage.extent(); },
+    cost() { settle(); return stage.cost(); },
     // tilt(true) shows it in 3D, tilt(false) lays it flat; returns how it is now (tilt() only asks)
     tilt(on) { if (on !== undefined && !!on !== orbit.tilted) { orbit.tilt(on); if (scene.relabel) scene.relabel(); } return orbit.tilted; },
     api: scene.api || {},

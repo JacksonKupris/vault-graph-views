@@ -24,13 +24,17 @@ export function makeFrame(el, t) {
   const root = css(document.createElement("div"), { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden", font: "13px system-ui, sans-serif", color: t.fg, userSelect: "none" });
   root.className = "vgv-frame";
   el.appendChild(root);
-  const statEl = make("div", { position: "absolute", left: "12px", top: "10px", right: "12px", color: t.muted, textShadow: halo });
+  // the stat line, the legend and the filter chip flow down one column, so none lands on another however long or wide the text
+  const headEl = make("div", { position: "absolute", left: "12px", top: "10px", right: "12px", display: "flex", flexDirection: "column", gap: "8px" });
+  headEl.className = "vgv-head";
+  const statEl = make("div", { color: t.muted, textShadow: halo }, headEl);
   statEl.className = "vgv-stat";
-  const legendEl = make("div", { position: "absolute", left: "12px", top: "34px", right: "12px", display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: "11px", color: t.muted, textShadow: halo });
+  const legendEl = make("div", { display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: "11px", color: t.muted, textShadow: halo }, headEl);
   legendEl.className = "vgv-legend";
   const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
   cardEl.className = "vgv-insights";
-  const chipEl = make("div", { position: "absolute", top: "34px", left: "0", right: "0", display: "none", justifyContent: "center" });
+  const chipEl = make("div", { display: "none", justifyContent: "center" }, headEl);
+  chipEl.className = "vgv-chip";
   const labelsEl = make("div", { position: "absolute", inset: "0" });
   labelsEl.className = "vgv-labels";
   // the rings have their own layer: labels() rebuilds labelsEl, and rings kept in it were thrown away with the old labels
@@ -140,7 +144,7 @@ export function makeFrame(el, t) {
         if (show) {
           // centred on its point (or to its right, side: "right"), kept on the page and clear of the stat line and the buttons
           x = Math.max(6, Math.min(W - w - 6, l.side === "right" ? p.x + (l.dx || 0) : p.x - w / 2));
-          y = Math.max(34 + (legendEl.offsetHeight ? legendEl.offsetHeight + 6 : 0), Math.min(H - 110, p.y + (l.dy || 0) - h / 2));
+          y = Math.max(Math.max(34, headEl.offsetTop + headEl.offsetHeight + 6), Math.min(H - 110, p.y + (l.dy || 0) - h / 2));
           show = !taken.some(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]);
         }
         n.style.display = show ? "" : "none";

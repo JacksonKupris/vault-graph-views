@@ -119,6 +119,13 @@ npm test
 One test: `node tests/test_cas9.js`. Add `--shots .out/shots` to a page test and it saves screenshots there to look at.
 
 ```
+npm run look3d
+```
+Photographs every view (3D, 3D turned, flat) at desktop and phone size into `.out/look3d/now/sheet.html`, with the pass rules each breaks. `-- --label after --before before` puts two runs side by side; `-- --data <vault-graph.json>` uses a vault's own graph.
+
+`npm test` includes `test_pass_rules.js`: the rules a finished view meets (`tests/pass.js`). `tests/pass_rules.json` lists what each view doesn't meet yet; that list only shrinks. [docs/persona-testing.md](docs/persona-testing.md) has the made-up users who judge what rules can't.
+
+```
 npm run can-fail
 ```
 Breaks one line of `src/` at a time, runs the test that should notice and expects it to fail, then puts the line back. Run it after changing a test or the code it guards. It takes a few minutes and is not part of `npm test`.

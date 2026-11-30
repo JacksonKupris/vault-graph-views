@@ -18,13 +18,16 @@
     return { guide, where: "in note names", notes };
   };
   window.__scanFor = scanFor;
+  // the views whose extra input is made for the sample graph: another graph can't be drawn with it (scripts/look3d.js skips them)
+  const NEEDS = { genome: { input: "fold", global: "__FOLD" }, foodweb: { input: "web", global: "__WEB" }, subway: { input: "subway", global: "__SUBWAY" } };
+  window.__needs = NEEDS;
   window.__mount = (view, inputs, data) => {
     if (window.__views) window.__views.dispose();
-    pick.value = view; window.__views = null; window.__opened = null; window.__error = null; window.__actions.length = 0;
+    pick.value = view; window.__views = null; window.__opened = null; window.__error = null; window.__actions.length = 0; said.textContent = "";
     try {
       window.__views = V.mountViews(host, {
         view, data: data || window.__DATA,
-        inputs: inputs || (view === "genome" ? { fold: window.__FOLD } : view === "foodweb" ? { web: window.__WEB } : view === "subway" ? { subway: window.__SUBWAY } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {}),
+        inputs: inputs || (NEEDS[view] ? { [NEEDS[view].input]: window[NEEDS[view].global] } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {}),
         onOpen(id) { window.__opened = id; said.textContent = "Open: " + id; },
         onTilt(on) { window.__tilts.push(on); },
         onAction(name, detail) { window.__actions.push(name); window.__actionDetail = detail || null; said.textContent = "Action: " + name; },

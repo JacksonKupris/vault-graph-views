@@ -15,6 +15,12 @@ try {
     ok(legend.length >= 3, `${view}: the legend names its colours (${legend.join(" | ")})`);
     const lr = await rect(".vgv-legend"), W = await ev("innerWidth");
     ok(lr && lr.l >= 0 && lr.r <= W, `${view}: the legend fits the pane (${JSON.stringify(lr)})`);
+    // a stat line that wraps (a long one, or wider fonts on another computer) moves the legend down, never under it
+    const was = await ev(`document.querySelector(".vgv-stat").textContent`);
+    await ev(`document.querySelector(".vgv-stat").textContent = "mean level 2.2 · top 3.4 · ".repeat(5)`);
+    const sr = await rect(".vgv-stat"), under = await rect(".vgv-legend");
+    ok(sr && under && sr.b - sr.t > 24 && under.t >= sr.b, `${view}: the legend sits below a two-line stat (stat ends ${sr && sr.b}, legend starts ${under && under.t})`);
+    await ev(`document.querySelector(".vgv-stat").textContent = ${JSON.stringify(was)}`);
     ok(await page.press("How the notes relate to this view and how to improve them"), `${view}: the Insights button is there to press`);
     await page.shot("explain-" + view);
     const card = await ev(`(document.querySelector(".vgv-insights") || {}).innerText || ""`);
