@@ -40,7 +40,7 @@ views.today();                      // { text, label, run } for the host's Today
 views.keyAt(x, y);                  // what is under a point of the page: { kind, id, tip } or null
 views.snapshot();                   // the picture as a PNG data URL
 views.resize();                     // after the pane changes size; when views.fits() is then false, dispose and mount again
-views.tilt(true);                   // Radar and Heat clock: lift into 3D (a drag turns it), false lays it flat; returns how it is
+views.tilt(false);                  // any view: false lays it flat (looking down, a drag slides it), true is 3D (a drag turns it); returns how it is
 views.dispose();                    // takes the canvas and the frame out and frees the GPU
 ```
 

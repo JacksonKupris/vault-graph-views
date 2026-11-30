@@ -10,6 +10,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
+const WIDE = 50, LONG = 14;   // the camera's angle of view, in degrees
 export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false } = {}) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
@@ -18,7 +19,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   if (glow) renderer.toneMapping = ACESFilmicToneMapping;
   const scene = new Scene();
   if (fog) scene.fog = new Fog(new Color(t.bg), fog[0], fog[1]);
-  const camera = new PerspectiveCamera(50, 1, 0.1, 400);
+  const camera = new PerspectiveCamera(WIDE, 1, 0.1, 400);
   scene.add(new AmbientLight(0xffffff, ambient));
   const sun = new DirectionalLight(0xffffff, 2.2);
   if (light === "camera") { sun.position.set(-0.5, 0.9, 0.45); camera.add(sun); camera.add(sun.target); sun.target.position.set(0, 0, -1); scene.add(camera); }
@@ -70,11 +71,15 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
     // on a page taller than it is wide (a phone) the camera stands further back, so a scene fits the width too;
     // the fog stands back with it, or the scene would fade into it
-    orbit(yaw, pitch, far, pan) {
+    // long: seen from far off through a narrow lens (the same size on screen, next to no perspective)
+    orbit(yaw, pitch, far, pan, long = false) {
       const back = fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
+      const fov = long ? LONG : WIDE, away = dist * (Math.tan((WIDE * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)), extra = away - dist;
+      const end = Math.max(400, away * 3);
+      if (camera.fov !== fov || camera.far !== end) { camera.fov = fov; camera.far = end; camera.updateProjectionMatrix(); }
       const at = pan ? (tmp.set(centre.x + pan.x * dist, centre.y, centre.z + pan.z * dist), tmp) : centre;   // a flat scene slid across the ground
-      if (fog) { scene.fog.near = fog[0] * back; scene.fog.far = fog[1] * back; }
-      camera.position.set(at.x + Math.sin(yaw) * Math.cos(pitch) * dist, at.y + Math.sin(pitch) * dist, at.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+      if (fog) { scene.fog.near = fog[0] * back + extra; scene.fog.far = fog[1] * back + extra; }
+      camera.position.set(at.x + Math.sin(yaw) * Math.cos(pitch) * away, at.y + Math.sin(pitch) * away, at.z + Math.cos(yaw) * Math.cos(pitch) * away);
       camera.lookAt(at);
       if (dome) dome.position.copy(camera.position);
       camera.updateMatrixWorld();   // so a pick or a label placed before the next frame uses this view

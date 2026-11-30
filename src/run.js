@@ -25,7 +25,7 @@ export function runScene(el, def, o) {
   const settle = () => { if (stage.changed()) refit(); orbit.apply(); if (scene.frame) scene.frame(); frame.place(stage); ring(); };
   const draw = () => {
     raf = 0; if (dead) return;
-    if (moving) { const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; if (scene.tick) scene.tick(now / 1000, dt); if (def.drift && !hovering) orbit.set({ yaw: orbit.yaw + dt * def.drift }); }
+    if (moving) { const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; if (scene.tick) scene.tick(now / 1000, dt); if (def.drift && !hovering && orbit.tilted) orbit.set({ yaw: orbit.yaw + dt * def.drift }); }
     settle(); stage.render();
     if (moving) invalidate();
   };
@@ -67,8 +67,8 @@ export function runScene(el, def, o) {
     // how the view is turned now; with { yaw, pitch, dist } (any of them), turns it there
     turn(next) { if (next) orbit.set(next); return { yaw: orbit.yaw, pitch: orbit.pitch, dist: orbit.dist }; },
     snapshot() { settle(); return stage.snapshot(); },
-    // a flat view only (home.pan): tilt(true) lifts it into 3D, tilt(false) lays it flat; returns how it is now
-    tilt(on) { if (def.home && def.home.pan && on !== undefined && !!on !== orbit.tilted) { orbit.tilt(on); if (scene.relabel) scene.relabel(); } return orbit.tilted; },
+    // tilt(true) shows it in 3D, tilt(false) lays it flat; returns how it is now (tilt() only asks)
+    tilt(on) { if (on !== undefined && !!on !== orbit.tilted) { orbit.tilt(on); if (scene.relabel) scene.relabel(); } return orbit.tilted; },
     api: scene.api || {},
     dispose() { dead = true; cancelAnimationFrame(raf); orbit.dispose(); if (scene.dispose) scene.dispose(); frame.dispose(); stage.dispose(); },
   };
