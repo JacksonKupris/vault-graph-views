@@ -79,6 +79,14 @@ ok(checkInputs("cas9", data, { scan: { ...scan(), notes: [{ path: data.nodes[0].
 for (const view of ["city", "cas9"]) ok(checkInputs(view, data, { selected: 7 }).some(p => p.includes("inputs.selected should be string")), `${view}: a selection that is not a note's id is reported`);
 same("a selected note is fine", checkInputs("cas9", data, { selected: data.nodes[0].id }), []);
 
+// a host's extra input that belongs to other data is refused, not drawn as a view of nothing
+const web = ids => ({ ids, level: ids.map(() => 1), edges: [], stats: { mean: 1, maxLevel: 1, incoherence: 0 } });
+const track = ids => ({ lines: [{ c: 0, name: "a", stops: ids }], stations: ids.map((id, i) => ({ id, x: i, y: 0 })) });
+const mine = data.nodes.slice(0, 3).map(n => n.id), theirs = ["elsewhere/a.md", "elsewhere/b.md"];
+same("a food web and a subway of this data are fine", [checkInputs("foodweb", data, { web: web(mine) }), checkInputs("subway", data, { subway: track(mine) })], [[], []]);
+same("a food web of other data is refused", checkInputs("foodweb", data, { web: web(theirs) }), ["inputs.web names no note that is in data.nodes: it is from other data"]);
+same("a subway of other data is refused", checkInputs("subway", data, { subway: track(theirs) }), ["inputs.subway has no station that is in data.nodes: it is from other data"]);
+
 same("the theme has every token", Object.keys(theme()).sort(), [...THEME_TOKENS].sort());
 same("a host's colour wins", theme({ accent: "#ff0000" }).accent, "#ff0000");
 

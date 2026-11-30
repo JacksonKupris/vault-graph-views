@@ -17,6 +17,15 @@ try {
   ok(ids.length >= 10 && nModes === ids.length - 1, `the notes are masses and there is a mode for each way they can move (${ids.length} notes, ${nModes} modes)`);
   same("it starts on mode 1", await ev(`${A}.mode()`), 0);
   ok(/^Mode 1 of \d+ · \d+ up, \d+ down · frequency [\d.]+$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
+  // only the notes the count calls up or down are coloured: the still ones are all one grey
+  let still = null;
+  for (let k = 0; k < await ev(`${A}.modes().length`) && !still; k++) {
+    await ev(`${A}.setMode(${k})`);
+    still = await ev(`(() => { const h = ${A}.split(), t = ${A}.tones(); return h.rest.length ? { rest: h.rest.map(i => t[i]), moving: h.up.concat(h.down).map(i => t[i]) } : null; })()`);
+  }
+  ok(!!still, "some mode has notes on its nodal line");
+  if (still) { same("notes on the nodal line share one colour", new Set(still.rest).size, 1); ok(!still.moving.includes(still.rest[0]), "and no note counted up or down has it"); }
+  await ev(`${A}.setMode(0)`);
 
   await ev(`${A}.hold(0.25)`); await page.drawn();
   const full = await ev(`${A}.sheetHeights()`);

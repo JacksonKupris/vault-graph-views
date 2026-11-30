@@ -1,6 +1,7 @@
 // What each maths view says about the vault's own notes, and what to do about it: pure (no screen), so tests check the words
 // and the numbers they quote. A scene attaches the action (open a note, select a bar) to each item by its `note` / `bar` / `show`.
 // Each returns { about, insights: [{ text, label, note?, bar?, show? }] }; `note` is an index into the view's notes.
+import { sideOf } from "./modes.js";
 import { plural } from "./text.js";
 
 const degree = (n, bars) => { const d = new Array(n).fill(0); for (const [i, j] of bars) { d[i]++; d[j]++; } return d; };
@@ -18,7 +19,7 @@ export function loadInsights({ n, bars, ground, sag, sagging, weakest, busiest, 
 
 // Normal modes: the sheet rings in the shapes the links allow; a mode is a cut of the vault, and few links crossing it means a clean cut.
 export function modeInsights({ bars, vector, freq, k, count }, name) {
-  const side = i => (Math.abs(vector[i]) < 0.05 ? 0 : vector[i] > 0 ? 1 : -1);
+  const side = i => sideOf(vector[i]);
   const up = vector.filter((_, i) => side(i) > 0).length, down = vector.filter((_, i) => side(i) < 0).length;
   const cross = bars.filter(([i, j]) => side(i) * side(j) < 0).length, hi = vector.indexOf(Math.max(...vector)), lo = vector.indexOf(Math.min(...vector));
   const out = [{ text: `Mode ${k + 1} splits the vault ${up} notes against ${down}; ${plural(cross, "link")} cross the cut${cross <= Math.max(2, bars.length * 0.05) ? ", so the two halves are barely connected" : ""}.`, label: "Show it", show: true }];
