@@ -76,6 +76,36 @@ ok(candidates(40, path.slice(0, 3), { max: 50, seed: 4 }).length === 50 && JSON.
     worst = Math.max(worst, Math.abs(sc.base - score(n, bars, hs)), Math.abs(sc.after(link) - score(n, [...bars, link], hs)));
   }
   ok(worst < 1e-6, `the fast scorer matches a full solve (worst gap ${worst.toExponential(1)})`);
-  ok(scorer(4, [[0, 1], [2, 3]], [0, 3]) === null, "a vault in two pieces is left to the full solve");
+}
+// A vault in several pieces (the usual case for the notes one view shows) gets the same fast numbers, also for a link that joins two pieces
+{
+  let worst = 0, joined = 0; const r = rng(91);
+  for (let t = 0; t < 20; t++) {
+    const n = 12 + t, cut = 4 + (t % 5), bars = [], seen = new Set();
+    const put = (i, j) => { bars.push([i, j]); seen.add(i < j ? i + "," + j : j + "," + i); };
+    for (let i = 1; i < cut; i++) put(Math.floor(r() * i), i);
+    for (let i = cut + 1; i < n - 1; i++) put(cut + Math.floor(r() * (i - cut)), i);   // the last note has no link at all
+    for (let k = 0; k < 3; k++) { const e = randomNonEdge(cut, seen, r); if (e) put(e[0], e[1]); }
+    const hs = [0, 1, cut, cut + 2, n - 1], sc = scorer(n, bars, hs);
+    if (!sc) { worst = Infinity; break; }
+    for (const link of [randomNonEdge(n, seen, r), [1, cut + 1], [2, n - 1]]) {
+      if (seen.has(link[0] < link[1] ? link.join() : link[1] + "," + link[0])) continue;
+      if ((link[0] < cut) !== (link[1] < cut)) joined++;
+      worst = Math.max(worst, Math.abs(sc.base - score(n, bars, hs)), Math.abs(sc.after(link) - score(n, [...bars, link], hs)));
+    }
+  }
+  ok(worst < 1e-6 && joined >= 20, `the fast scorer matches a full solve on a vault in pieces (worst gap ${worst.toExponential(1)}, ${joined} joining links)`);
+}
+// The size the view really uses (80 notes, 24 hubs, some notes cut off) answers while a person waits: it locked Obsidian up
+{
+  const r = rng(5), n = 80, bars = [], seen = new Set();
+  const put = (i, j) => { const k = i < j ? i + "," + j : j + "," + i; if (i !== j && !seen.has(k)) { seen.add(k); bars.push([i, j]); } };
+  for (let i = 1; i < 74; i++) put(Math.floor(r() * i), i);
+  while (bars.length < 400) put(Math.floor(r() * 74), Math.floor(r() * 74));
+  put(74, 75); put(76, 77);
+  const hs = Array.from({ length: 24 }, (_, i) => i * 3 + (i > 22 ? 5 : 0)), t0 = Date.now();
+  simulate(n, bars, hs, { steps: 1, max: 200, shuffles: 50, seed: 1, skip: hs });
+  const secs = (Date.now() - t0) / 1000;
+  ok(secs < 5, `one step on a view-sized vault in pieces takes seconds, not minutes (${secs.toFixed(1)} s)`);
 }
 done();
