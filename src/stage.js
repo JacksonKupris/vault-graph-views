@@ -3,20 +3,33 @@
 //   fog    [near, far] in stage units, or false
 //   light  "fixed" (a sun over the scene) or "camera" (over the viewer's left shoulder however the model is turned,
 //          as a model held in the hand is lit)
-//   glow   { strength, radius, threshold } turns on the cinematic look: film tone mapping and a bloom, so bright parts shine
-import { WebGLRenderer, Scene, PerspectiveCamera, AmbientLight, DirectionalLight, Color, Fog, Box3, Matrix4, Vector3, Mesh, SphereGeometry, MeshBasicMaterial, BackSide, Float32BufferAttribute, Points, BufferGeometry, PointsMaterial, ACESFilmicToneMapping, Vector2 } from "three";
+//   glow   { strength, radius, threshold } turns on the cinematic look: a bloom, so bright parts shine, with smoothed edges
+//          and colours drawn as themselves (only what is brighter than the screen can show is eased down)
+import { WebGLRenderer, Scene, PerspectiveCamera, AmbientLight, DirectionalLight, Color, Fog, Box3, Matrix4, Vector3, Mesh, SphereGeometry, MeshBasicMaterial, BackSide, Float32BufferAttribute, Points, BufferGeometry, PointsMaterial, CustomToneMapping, ShaderChunk, WebGLRenderTarget, HalfFloatType, Vector2 } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 const WIDE = 50, LONG = 14;   // the camera's angle of view, in degrees
+// A topic's colour says which topic it is, so tone mapping leaves everything up to 0.76 exactly as it was lit and eases only
+// the brighter rest towards white (the shoulder of three's neutral curve, without the part that darkens every colour).
+ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace("vec3 CustomToneMapping( vec3 color ) { return color; }",
+  `vec3 CustomToneMapping( vec3 color ) {
+    color *= toneMappingExposure;
+    float peak = max( color.r, max( color.g, color.b ) );
+    if ( peak < 0.05 ) return color * ( 0.35 + 13.0 * peak );   // night skies and shadows stay deep, as the views were drawn
+    if ( peak < 0.76 ) return color;
+    float shown = 1.0 - 0.0576 / ( peak - 0.52 );
+    color *= shown / peak;
+    return mix( color, vec3( shown ), 1.0 - 1.0 / ( 0.15 * max( peak - 1.0, 0.0 ) + 1.0 ) );
+  }`);
 export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false } = {}) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
   renderer.setClearColor(new Color(t.bg));
   el.appendChild(renderer.domElement);
-  if (glow) renderer.toneMapping = ACESFilmicToneMapping;
+  if (glow) renderer.toneMapping = CustomToneMapping;
   const scene = new Scene();
   if (fog) scene.fog = new Fog(new Color(t.bg), fog[0], fog[1]);
   const camera = new PerspectiveCamera(WIDE, 1, 0.1, 400);
@@ -34,7 +47,9 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   // the cinematic pass chain: the scene, a bloom of its brightest parts, then tone mapping to the screen
   let composer = null;
   if (glow) {
-    composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
+    // the renderer's own antialias does not reach an off-screen target, so the passes draw into one that smooths for itself
+    composer = new EffectComposer(renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 }));
+    composer.addPass(new RenderPass(scene, camera));
     composer.addPass(new UnrealBloomPass(new Vector2(256, 256), glow.strength ?? 0.8, glow.radius ?? 0.6, glow.threshold ?? 0.55));
     composer.addPass(new OutputPass());
   }
