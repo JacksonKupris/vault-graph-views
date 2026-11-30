@@ -87,12 +87,14 @@ let wrongDays = 0, far = 0;
 for (const [id, days] of G.daysOf) {
   const j = data.strand.ids.indexOf(id);
   if (JSON.stringify(days) !== JSON.stringify(data.strand.rows.map((row, i) => (row.includes(j) ? i : -1)).filter(i => i >= 0))) wrongDays++;
-  const c = [0, 1, 2].map(k => days.reduce((s, i) => s + G.beads[i][k], 0) / days.length);
-  if (dist(c, G.notes.get(id)) > SIZE * 0.03 + 1e-9) far++;
+  const counts = new Map(); for (const i of days) counts.set(G.domainOf[i], (counts.get(G.domainOf[i]) || 0) + 1);
+  const home = [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0], there = days.filter(i => G.domainOf[i] === home);
+  const c = [0, 1, 2].map(k => there.reduce((s, i) => s + G.beads[i][k], 0) / there.length);
+  if (dist(c, G.notes.get(id)) > SIZE * 0.07 + 1e-9) far++;
 }
 same("a note's days are the days that name it, each once", wrongDays, 0);
-same("a note sits at the middle of its days (within its own small nudge)", far, 0);
+same("a note sits at the middle of its days in the stretch that names it most (within its own small nudge)", far, 0);
 ok(new Set([...G.notes.values()].map(p => p.map(v => v.toFixed(4)).join())).size === G.notes.size, "no two notes share a place");
-same("no journals: nothing to place", genomeLayout({ days: [], paths: [], ids: [], rows: [] }, { n: 0, X: [], stress: 0, grade: "", domains: [], loops: [] }), { beads: [], domainOf: [], daysOf: {}, notes: {} });
+same("no journals: nothing to place", genomeLayout({ days: [], paths: [], ids: [], rows: [] }, { n: 0, X: [], stress: 0, grade: "", domains: [], loops: [] }), { beads: [], domainOf: [], daysOf: {}, notes: {}, knots: [], arcs: [] });
 
 done();

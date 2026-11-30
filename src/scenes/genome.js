@@ -21,7 +21,7 @@ const SEG = 12;   // tube rings between one day and the next
 // bottom when the pane is upright. A day the host's domains leave out belongs to the first. A note sits in the knot that
 // names it most, among those days.
 export function genomeLayout(strand, fold, upright = false) {
-  const domains = fold.domains.length ? fold.domains : [[0, fold.n - 1]], domainOf = new Array(fold.n).fill(0), daysOf = new Map(), notes = new Map();
+  const domains = !fold.n ? [] : fold.domains.length ? fold.domains : [[0, fold.n - 1]], domainOf = new Array(fold.n).fill(0), daysOf = new Map(), notes = new Map();
   domains.forEach(([a, b], d) => { for (let i = a; i <= b && i < fold.n; i++) domainOf[i] = d; });
   const raw = fold.X.map(p => [p[0] * SIZE, p[1] * SIZE, (p[2] || 0) * SIZE]), beads = raw.map(p => [...p]), knots = [];
   const along = upright ? 1 : 0, aside = upright ? 0 : 1, way = upright ? -1 : 1;

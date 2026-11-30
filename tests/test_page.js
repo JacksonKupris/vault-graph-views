@@ -70,7 +70,7 @@ try {
 
   // the benchmark runs and reports (a short run: this checks it works, not how fast this computer is)
   const el = "document.createElement('div')";
-  const b = await ev(`(async () => { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0"; document.body.appendChild(d); try { return await ${GLOBAL}.bench({ host: d, detail: "medium", pbr: true, warmup: 300, run: 700 }); } catch (e) { return { error: e.message }; } })()`);
+  const b = await ev(`(async () => { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0"; document.body.appendChild(d); try { return await ${GLOBAL}.bench({ host: d, detail: "medium", pbr: true, warmup: 300, run: 3000 }); } catch (e) { return { error: e.message }; } })()`);
   same("the benchmark ran", b.error || null, null);
   ok(b.atoms > 11000, `the benchmark draws the Cas9 model (${b.atoms} atoms)`);
   same("a sphere an atom: 80 triangles each at medium", b.triangles, b.atoms * 80);

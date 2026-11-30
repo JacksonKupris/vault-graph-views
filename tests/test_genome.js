@@ -171,9 +171,11 @@ try {
   const box = await ev(`(() => { const r = document.querySelector("canvas").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height }; })()`);
   ok((corner[1].y - corner[0].y) / box.h > 0.55 && corner[0].y > box.top + 40 && corner[1].y < box.bottom - 60, `the grid fills the pane between the key and the buttons (${((corner[1].y - corner[0].y) / box.h).toFixed(2)})`);
   await page.shot("genome-flat");
-  if (cells.length) {
-    await page.click(cells[0]);
-    const [i, j] = String(cells[0].key.id).split("-").map(Number), pair = await ev(`${A}.pair()`);
+  const inner = cells.find(c => String(c.key.id).split("-").every(Number));
+  ok(!!inner, "one of them is off the first day's row and column");
+  if (inner) {
+    await page.click(inner);
+    const [i, j] = String(inner.key.id).split("-").map(Number), pair = await ev(`${A}.pair()`);
     same("a square picks its two days", [pair.a, pair.b], [Math.min(i, j), Math.max(i, j)]);
     same("and lists what both name", [...pair.ids].sort(), [...new Set(S.rows[i].filter(x => S.rows[j].includes(x)))].map(x => S.ids[x]).sort());
     same("it opens nothing by itself", await ev("window.__opened"), null);
