@@ -4,8 +4,53 @@
 // what it needs and its button reaches the host's graph.
 //   node tests/test_genome.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
+import { contacts, genomeLayout, LOOPS } from "../src/scenes/genome.js";
 
 const NAME = "genome", { ok, same, done } = checks(NAME);
+// the grid's squares: every pair of days that name a note in common, counted once
+same("contacts counts the notes two days share", contacts([[0, 1], [1, 1, 0], [2], []]), [{ a: 0, b: 1, count: 2 }]);
+
+// each stretch is a knot of its own: the knots never run into each other, and they stand in time order
+const synth = { n: 12, X: Array.from({ length: 12 }, (_, i) => [Math.sin(i * 2.3) * 0.5, Math.cos(i * 1.7) * 0.5, Math.sin(i * 0.9) * 0.5]), domains: [[0, 3], [4, 8], [9, 11]], loops: [{ a: 0, b: 11, count: 2 }] };
+const synthStrand = { rows: synth.X.map((_, i) => [i % 3]), ids: ["a", "b", "c"] };
+const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+for (const [upright, axis, way, how] of [[false, 0, 1, "left to right"], [true, 1, -1, "top to bottom"]]) {
+  const L = genomeLayout(synthStrand, synth, upright);
+  ok(synth.domains.every(([a, b], d) => L.beads.slice(a, b + 1).every(p => apart(p, L.knots[d].c) <= L.knots[d].r + 1e-6)), `every day sits in its stretch's knot (${how})`);
+  ok(L.knots.every((k, d) => L.knots.every((o, e) => e <= d || apart(k.c, o.c) > k.r + o.r)), `no two knots run into each other (${how})`);
+  ok(L.knots.every((k, d) => !d || (k.c[axis] - L.knots[d - 1].c[axis]) * way > 0), `the knots run ${how} in time order`);
+  // within a knot the fold's own distances are kept, all at one scale
+  const ratio = (i, j) => apart(L.beads[i], L.beads[j]) / apart(synth.X[i], synth.X[j]);
+  ok(Math.abs(ratio(4, 5) - ratio(6, 8)) < 1e-6, `inside a knot, days keep the fold's distances (${how})`);
+  same(`a control point for each loop's arc (${how})`, L.arcs.length, 1);
+}
+const split = genomeLayout({ rows: synth.X.map((_, i) => (i === 0 || i === 9 || i === 10 ? [0] : [])), ids: ["a"] }, synth);
+ok(apart(split.notes.get("a"), split.knots[2].c) <= split.knots[2].r * 1.2, "a note sits in the knot of the stretch that names it most");
+const one = genomeLayout({ rows: [[0], [0], [0], [0]], ids: ["a"] }, { n: 4, X: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], domains: [[0, 3]], loops: [] });
+ok(one.beads.every(p => p.every(Number.isFinite)) && new Set(one.beads.map(String)).size === 4, "days the fold puts on one spot are still told apart");
+
+const OFF = `(() => { const v = window.__views, b = document.querySelector("#host canvas").getBoundingClientRect();
+  const top = Math.max(...[...document.querySelectorAll(".vgv-legend > *, .vgv-stat")].map(n => n.getBoundingClientRect().bottom));
+  const bottom = Math.min(...[...document.querySelectorAll(".vgv-controls button")].map(n => n.getBoundingClientRect().top));
+  return v.api.layout().beads.map((p, i) => ({ i, ...v.pageAt(p) })).filter(p => p.x < b.left + 8 || p.x > b.right - 8 || p.y < top + 4 || p.y > bottom - 4).map(p => p.i + " at " + Math.round(p.x) + "," + Math.round(p.y)); })()`;
+const phone = await openDev({ mobile: true });
+await phone.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+await phone.mount("genome");
+await new Promise(r => setTimeout(r, 500));
+same("on a phone every day is on screen, clear of the key and the buttons", await phone.ev(OFF), []);
+await phone.ev("window.__views.api.show(0); window.__opened = null");
+await new Promise(r => setTimeout(r, 400));
+const row = await phone.ev(`[...document.querySelectorAll(".vgv-controls button")].map(b => ({ text: b.textContent, high: Math.round(b.getBoundingClientRect().height) }))`);
+ok(row.length <= 4 && row.every(b => b.high <= 48), `on a phone a pick keeps one short row of buttons (${row.map(b => b.text + " " + b.high).join(", ")})`);
+const pick = await phone.ev(`(() => { const s = window.__DATA.strand, l = window.__views.api.pair(); return { day: s.days[l.a], path: s.paths[l.a] }; })()`);
+for (const tilted of [true, false]) {
+  await phone.ev(`window.__views.tilt(${tilted}); window.__opened = null`);
+  await new Promise(r => setTimeout(r, 400));
+  ok(await phone.press(`Open the journal of ${pick.day}`), `a picked day's date on the picture can be pressed (${tilted ? "3D" : "flat"})`);
+  same("and opens that journal", await phone.ev("window.__opened"), pick.path);
+}
+await phone.close();
+
 const page = await openDev();
 if (!page) skip(NAME);
 const { ev } = page, V = "window.__views", A = `${V}.api`;
@@ -20,8 +65,13 @@ try {
   same("a bead a day", G.beads, S.days.length);
   ok(G.notes.length >= 10, `the notes the journals name are placed (${G.notes.length})`);
   same("a loop for each the fold found", G.loops.length, F.loops.length);
-  const stat = `${F.n} days · ${F.domains.length} domains · ${F.loops.length} loops · fit ${F.grade} (stress ${F.stress.toFixed(2)})`;
-  same("the stat line gives the days, the domains, the loops and the fit", [await ev(`${V}.stat()`), await text(".vgv-stat")], [stat, stat]);
+  // not a tangle: only the strongest loops are drawn until something is picked
+  const counts = F.loops.map(l => l.count).sort((a, b) => b - a), drawn = await ev(`${A}.drawn()`);
+  same("at first only the strongest loops are drawn", drawn.length, Math.min(LOOPS, F.loops.length));
+  ok(F.loops.length > LOOPS && drawn.every(k => F.loops[k].count >= counts[drawn.length - 1]), `and they are the strongest (${F.loops.length} in all)`);
+  ok((await labels()).length <= 14, `few names at first (${(await labels()).length})`);
+  const stat = `${F.n} days · ${F.domains.length} stretches · ${F.loops.length} loops`;
+  same("the stat line gives the days, the stretches and the loops", [await ev(`${V}.stat()`), await text(".vgv-stat")], [stat, stat]);
   const pic = await page.pixels();
   ok(pic.lit > 3000 && pic.colours > 4, `the fold is drawn, a colour a domain (${pic.lit} pixels, ${pic.colours} colour groups)`);
   ok(pic.gold > 30, `the loops are drawn in their own colour (${pic.gold} pixels)`);
@@ -44,6 +94,7 @@ try {
     ok(await page.press(`Open ${name}`), "the hovered note's name can be pressed");
     same("pressing the name opens the note and selects it, as a click on the note does", [await ev("window.__opened"), await ev(`${A}.selected()`)], [note.id, note.id]);
   }
+  same("every day is on screen, clear of the key and the buttons", await ev(OFF), []);
   // ---- a real click on a day opens that day's journal
   await ev("window.__opened = null");
   const day = await page.find("day");
@@ -72,11 +123,18 @@ try {
     same("as many as the fold counted", both.length, l.count);
     const shownNames = await labels(), inGraph = await ev(`${JSON.stringify(both)}.filter(id => window.__DATA.nodes.some(n => n.id === id)).length`);
     ok(inGraph > 0 && shownNames.length > 0, "the shared notes are named on the fold");
-    const chip = await ev(`(([...document.querySelectorAll(".vgv-frame button")].find(b => b.title.startsWith("Named on both")) || {}).title) || null`);
-    ok(!!chip, "the chip says which two days");
+    same("only that loop is drawn", await ev(`${A}.drawn()`), [loop.id]);
+    ok((await text(".vgv-controls")).includes("both name"), "the buttons' line says what the two days share");
+    const first = await ev(`window.__DATA.nodes.find(n => n.id === ${JSON.stringify(both[0])}).name`);
     await page.shot("genome-loop");
-    ok(chip && await page.press(chip), "the chip can be pressed");
-    same("and puts the fold back", await ev(`${A}.shown()`), null);
+    ok(await page.press(`Open ${first}`), "a shared note has a button");
+    same("which opens it", await ev("window.__opened"), both[0]);
+    await ev(`${A}.show(${loop.id}); window.__opened = null`);
+    ok(await page.press(`Open the journal of ${S.days[l.b]}`), "each of the two days has a button");
+    same("which opens that journal", await ev("window.__opened"), S.paths[l.b]);
+    ok(await page.press("Show the whole strand"), "a button clears the pick");
+    same("and puts the fold back", [await ev(`${A}.shown()`), (await ev(`${A}.drawn()`)).length], [null, drawn.length]);
+    await ev("window.__opened = null");
   }
   // ---- the today strip offers the strongest loop
   const best = F.loops.reduce((a, b) => (a.count >= b.count ? a : b));
@@ -94,6 +152,37 @@ try {
   ok(Math.abs(after.yaw - before.yaw) > 0.5, `a drag turned the fold (${JSON.stringify(after)})`);
   same("and opened nothing", await ev("window.__opened"), null);
   await page.shot("genome-turned");
+
+  // ---- a picked note shows the loops that name it, however weak
+  const looped = G.notes.find(id => G.loops.some(l => l.ids.includes(id)));
+  await ev(`${V}.update({ selected: ${JSON.stringify(looped)} })`);
+  same("a picked note's loops are the ones drawn", await ev(`${A}.drawn()`), G.loops.map((l, k) => (l.ids.includes(looped) ? k : null)).filter(k => k !== null));
+  await ev(`${V}.update({ selected: null })`);
+
+  // ---- flat: a grid of day against day
+  await ev(`${V}.tilt(false); window.__opened = null`);
+  await new Promise(r => setTimeout(r, 300));
+  const cells = (await page.grid(8)).filter(p => p.key && p.key.kind === "cell");
+  ok(cells.length >= 3, `flat, it is a grid of squares to press (${cells.length} found)`);
+  same("no beads or loop dots are left to press", (await page.grid(8)).filter(p => p.key && (p.key.kind === "loop" || p.key.kind === "note")).length, 0);
+  // an older day's column is left of a newer one's, and its row above
+  const corner = await ev(`(() => { const n = ${A}.layout().beads.length; return [${V}.pageAt(${A}.cell(0, 0)), ${V}.pageAt(${A}.cell(n - 1, n - 1))]; })()`);
+  ok(corner[0].x < corner[1].x && corner[0].y < corner[1].y, "time runs right and down");
+  const box = await ev(`(() => { const r = document.querySelector("canvas").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height }; })()`);
+  ok((corner[1].y - corner[0].y) / box.h > 0.55 && corner[0].y > box.top + 40 && corner[1].y < box.bottom - 60, `the grid fills the pane between the key and the buttons (${((corner[1].y - corner[0].y) / box.h).toFixed(2)})`);
+  await page.shot("genome-flat");
+  if (cells.length) {
+    await page.click(cells[0]);
+    const [i, j] = String(cells[0].key.id).split("-").map(Number), pair = await ev(`${A}.pair()`);
+    same("a square picks its two days", [pair.a, pair.b], [Math.min(i, j), Math.max(i, j)]);
+    same("and lists what both name", [...pair.ids].sort(), [...new Set(S.rows[i].filter(x => S.rows[j].includes(x)))].map(x => S.ids[x]).sort());
+    same("it opens nothing by itself", await ev("window.__opened"), null);
+    await page.shot("genome-flat-picked");
+    ok(await page.press("Show the whole strand"), "and can be cleared");
+  }
+  await ev(`${V}.tilt(true)`);
+  await new Promise(r => setTimeout(r, 300));
+  ok(!!(await page.find("loop")), "back in 3D the loops are there again");
 
   // ---- the host's selection
   await ev(`${V}.update({ selected: ${JSON.stringify(G.notes[3])} })`);

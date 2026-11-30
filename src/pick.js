@@ -18,13 +18,14 @@ export function project(stage, p) {
 // camera of those the point is inside; when it is inside none, the closest within `slack` pixels (a finger is not a
 // pointer). null when nothing is there.
 export function nearest(stage, items, x, y, slack = 8) {
-  let hit = null, hitDepth = Infinity, close = null, closeBy = Infinity;
+  let hit = null, hitDepth = Infinity, below = null, belowDepth = Infinity, close = null, closeBy = Infinity;
   for (const it of items) {
     const p = project(stage, it.at);
     if (!p) continue;
     const d = Math.hypot(p.x - x, p.y - y), r = it.r * p.px;
-    if (d <= r) { if (p.depth < hitDepth) { hitDepth = p.depth; hit = it.key; } }
+    if (d <= r && it.under) { if (p.depth < belowDepth) { belowDepth = p.depth; below = it.key; } }
+    else if (d <= r) { if (p.depth < hitDepth) { hitDepth = p.depth; hit = it.key; } }
     else if (d - r <= slack && d - r < closeBy) { closeBy = d - r; close = it.key; }
   }
-  return hit || close;
+  return hit || below || close;
 }
