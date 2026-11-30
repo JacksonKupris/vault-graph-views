@@ -30,7 +30,11 @@
         inputs: inputs || (NEEDS[view] ? { [NEEDS[view].input]: window[NEEDS[view].global] } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {}),
         onOpen(id) { window.__opened = id; said.textContent = "Open: " + id; },
         onTilt(on) { window.__tilts.push(on); },
-        onAction(name, detail) { window.__actions.push(name); window.__actionDetail = detail || null; said.textContent = "Action: " + name; },
+        onAction(name, detail) {
+          window.__actions.push(name); window.__actionDetail = detail || null; said.textContent = "Action: " + name;
+          // Day / Night is the host's choice to keep: mount the view again with it, turned as it was
+          if (name === "look") setTimeout(() => { const asked = [...window.__actions], turn = window.__views.turn(); window.__mount(view, { ...inputs, ...detail }, data); window.__views.turn(turn); window.__actions.push(...asked); window.__actionDetail = detail; });
+        },
       });
     } catch (e) {
       window.__error = e.message;

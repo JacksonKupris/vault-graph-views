@@ -14,7 +14,8 @@ import { makeFrame } from "./frame.js";
 import { nearest, project } from "./pick.js";
 
 export function runScene(el, def, o) {
-  const stage = makeStage(el, o.theme, def.stage), frame = makeFrame(el, o.theme);
+  // a scene whose light depends on what it was given (the City by day or night) names its stage from the inputs
+  const stage = makeStage(el, o.theme, typeof def.stage === "function" ? def.stage(o.inputs) : def.stage), frame = makeFrame(el, o.theme);
   let raf = 0, dead = false, over = null, marks = new Map(), hovering = false, last = 0;
   // Motion is on when the host asks for it (o.motion) and the person hasn't asked for less: a scene's tick(t) moves its lights, and a
   // scene that says drift turns slowly while the pointer is away from it. The drawing then repeats every frame; otherwise only on change.
