@@ -131,6 +131,7 @@ export const slime = {
     refresh();
     return {
       targets, framing,
+      keep: () => S.hubs.flatMap(i => [[place(i)[0], tallest[i], place(i)[1]], [place(i)[0], lowest[i], place(i)[1]]]),   // no hub is cut off as a stray
       click(key) { if (key.kind === "note") open(at.get(key.id)); },
       hover(key) { const h = key && key.kind === "note" ? at.get(key.id) : null; if (h !== hovered) { hovered = h; refresh(); } },
       update(next) { if ("declined" in next) { inputs = { ...inputs, declined: next.declined }; if (sim) { kept(); explain(); } } if ("selected" in next) { selected = next.selected && at.has(next.selected) ? at.get(next.selected) : null; refresh(); } },
@@ -143,7 +144,7 @@ export const slime = {
       api: {
         ids: () => S.ids, hubs: () => S.hubs.map(i => S.ids[i]), step: () => t, steps: () => T, playing: () => playing && t < T, widths: () => Array.from(current), final: () => Array.from(S.D),
         setStep(v) { t = Math.max(0, Math.min(T, v)); playing = false; refresh(); invalidate(); }, hold() { playing = false; refresh(); }, selected: () => (selected == null ? null : S.ids[selected]),
-        carrying: () => carrying(current), links: () => S.bars.length,
+        carrying: () => carrying(current), links: () => S.bars.length, hubAt: () => S.hubs.map(lift),
       },
       dispose() { for (const f of lights) { stage.scene.remove(f.object); f.object.geometry.dispose(); f.object.material.dispose(); } for (const o of [tubes, beads]) { o.material.dispose(); o.geometry.dispose(); } },
     };

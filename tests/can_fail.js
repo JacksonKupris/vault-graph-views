@@ -93,6 +93,14 @@ const BREAKS = [
   { what: "laid flat, Light cones keeps its height", file: "src/scenes/cones.js", from: "const wanted = () => (flat ? flatL.pos : L.pos);", to: "const wanted = () => L.pos;", test: "test_cones.js" },
   { what: "the links of a picked note's cones are not drawn", file: "src/scenes/cones.js", from: "if (!litPairs.length) return;", to: "return;", test: "test_cones.js" },
   { what: "lane names share one height on a phone and hide each other", file: "src/scenes/cones.js", from: "{ dy: -(i % 3) * 22 }", to: "{ dy: 0 }", test: "test_cones.js" },
+  { what: "a still note in Normal modes is coloured as if it swung", file: "src/scenes/modes.js", from: "else col.set(theme.muted);", to: "", test: "test_modesview.js" },
+  { what: "the Reactor hides that it draws only some of the notes edited", file: "src/scenes/reactor.js", from: "L.edited > L.fuel.length ? `, ${L.fuel.length} drawn` : \"\"", to: "\"\"", test: "test_reactor.js" },
+  { what: "a food web made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, w.ids)) out.push", to: "if (false) out.push", test: "test_contract.js" },
+  { what: "a subway made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, inp.subway.stations.map(s => s.id))) out.push", to: "if (false) out.push", test: "test_contract.js" },
+  { what: "a press leaves the old tooltip standing", file: "src/run.js", from: "scene.click(k); unrest(); invalidate();", to: "scene.click(k); invalidate();", test: "test_states.js" },
+  { what: "no 3D graphics leaves a blank panel", file: "src/run.js", from: "return noGraphics(el, def, o); }", to: "throw e; }", test: "test_states.js" },
+  { what: "an empty screen is run through the glow and comes out grey", file: "src/stage.js", from: "if (composer && scene.children.some(", to: "if (composer || scene.children.some(", test: "test_states.js" },
+  { what: "a hub of the Slime mould is cut off as a stray", file: "src/scenes/slime.js", from: "keep: () => S.hubs.flatMap(", to: "unused: () => S.hubs.flatMap(", test: "test_states.js" },
   { what: "Light cones has no scale of dates", file: "src/scenes/cones.js", from: "periods.forEach((p, i) => labels.push(", to: "[].forEach((p, i) => labels.push(", test: "test_cones.js" },
 ];
 

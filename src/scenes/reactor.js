@@ -1,6 +1,5 @@
 // Reactor: the vault's last 30 days as a reactor cut open, a model to turn in the hand. A note edited in that time is a fuel rod,
 // taller the livelier it is. A stale note other notes still link to is a control rod, pushed deeper the more notes link to it.
-// k is the notes edited in the 30 days for each note that went stale in them: above 1 the vault is heating up, below 1 it is cooling.
 // The four topics with the most edited notes are the four coolant loops; pick one to see only its rods.
 //   data.nodes[]  age, recent, inlinks, cluster · data.clusters[] · data.quality.stale_days
 //   onOpen(id) a note · onAction("graph") when nothing was edited and nothing is stale
@@ -24,7 +23,7 @@ function lattice(rings, shift = []) {
 }
 
 // What the reactor holds. Pure (no GPU), so tests check it.
-//   edited (notes edited in the 30 days) · wentStale (notes that went stale in them) · stale (every stale note) · k (edited / wentStale, null when none went stale)
+//   edited (notes edited in the 30 days) · wentStale (notes that went stale in them) · stale (every stale note)
 //   fuel [{ id, cluster, heat (0 to 1), at: [x, z], h }] the liveliest first · control [{ id, cluster, links, depth (0 to 1), at: [x, z] }] the most linked first
 //   loops [{ cluster, name, edited, share }] the topics with the most edited notes
 export function reactorLayout(data) {
@@ -40,7 +39,7 @@ export function reactorLayout(data) {
   for (const n of edited) count.set(n.cluster, (count.get(n.cluster) || 0) + 1);
   const label = new Map(data.clusters.map(c => [c.id, c.label || c.name]));
   const loops = [...count].sort((p, q) => q[1] - p[1] || p[0] - q[0]).slice(0, LOOPS).map(([cluster, n]) => ({ cluster, name: label.get(cluster) || `Topic ${cluster}`, edited: n, share: n / edited.length }));
-  return { edited: edited.length, wentStale: wentStale.length, stale: stale.length, leaned: leaned.length, k: wentStale.length ? edited.length / wentStale.length : null, fuel, control, loops };
+  return { edited: edited.length, wentStale: wentStale.length, stale: stale.length, leaned: leaned.length, fuel, control, loops };
 }
 
 export const reactor = {
@@ -51,8 +50,8 @@ export const reactor = {
     const L = reactorLayout(data), byId = new Map(data.nodes.map(n => [n.id, n])), name = id => byId.get(id).name;
     if (!L.fuel.length && !L.control.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), [`The Reactor needs notes edited in the last ${WINDOW} days, or stale notes other notes link to.`, "Neither yet."]);
     let model = null, only = null, fx = null, tips = null, steam = null, flow = null;
-    const colour = c => theme.palette[(c || 0) % theme.palette.length], k = L.k == null ? null : L.k.toFixed(2);
-    const stat = () => `${k ? `k ${k} · ` : ""}${plural(L.edited, "note")} edited in ${WINDOW} days · ${L.wentStale || "none"} went stale · ${plural(L.control.length, "control rod")}`;
+    const colour = c => theme.palette[(c || 0) % theme.palette.length];
+    const stat = () => `${plural(L.edited, "note")} edited in ${WINDOW} days${L.edited > L.fuel.length ? `, ${L.fuel.length} drawn` : ""} · ${L.wentStale || "none"} went stale · ${L.leaned > L.control.length ? `${L.control.length} of ${L.leaned} control rods drawn` : plural(L.leaned, "control rod")}`;
     // where loop i stands: round the back of the hall, away from the cut
     const bearing = i => YAW + Math.PI + (i - (L.loops.length - 1) / 2) * 1.0, round = (a, r, y) => [r * Math.sin(a), y, r * Math.cos(a)];
     function draw() {
@@ -117,13 +116,12 @@ export const reactor = {
     }
     function filter(cluster) { only = cluster === only ? null : cluster; draw(); invalidate(); }
     const out = [];
-    if (k) out.push({ text: `k is ${k}: ${plural(L.edited, "note")} edited in the last ${WINDOW} days for ${plural(L.wentStale, "note")} that went stale in them. ${L.k >= 1 ? "Above 1, the vault is heating up." : "Below 1, the vault is cooling."}`, ...(L.fuel[0] ? { label: "Open liveliest", run: () => onOpen(L.fuel[0].id) } : {}) });
-    else out.push({ text: `${plural(L.edited, "note")} edited in the last ${WINDOW} days and none went stale in them, so there is no k to work out.`, ...(L.fuel[0] ? { label: "Open liveliest", run: () => onOpen(L.fuel[0].id) } : {}) });
+    out.push({ text: `${plural(L.edited, "note")} edited in the last ${WINDOW} days, and ${L.wentStale ? `${plural(L.wentStale, "note")} went stale in them` : "none went stale in them"}.`, ...(L.fuel[0] ? { label: "Open liveliest", run: () => onOpen(L.fuel[0].id) } : {}) });
     if (L.control[0]) out.push({ text: `${plural(L.leaned, "stale note")} still ${L.leaned === 1 ? "has" : "have"} notes linking to ${L.leaned === 1 ? "it" : "them"}. ${name(L.control[0].id)} has the most: ${plural(L.control[0].links, "note")} link to it.`, label: "Open note", run: () => onOpen(L.control[0].id) });
     if (L.loops[0]) out.push({ text: `${L.loops[0].name} had the most edits: ${L.loops[0].edited} of the ${L.edited}.`, label: "Only this topic", run: () => filter(L.loops[0].cluster) });
     frame.explain({
-      plain: "Picture a reactor. Every note you edited this month is a fuel rod giving off heat. Every note left to go stale takes heat away. Divide one by the other and you get k: above 1 the vault is heating up, below 1 it is cooling.",
-      about: `A fuel rod is a note edited in the last ${WINDOW} days, taller and brighter the livelier it is; the ${FUEL} liveliest are drawn, the liveliest in the middle. A control rod is a stale note that other notes still link to, pushed deeper the more notes link to it; the ${CONTROL} most linked are drawn. k is the notes edited in the ${WINDOW} days divided by the notes that went stale in them. Each coolant loop is one of the ${LOOPS} topics with the most edited notes; its pipes are wider the bigger its share.`,
+      plain: "Picture a reactor. Every note you edited this month is a fuel rod giving off heat. A note left untouched that others still link to is a control rod: the more notes link to it, the further it is pushed in.",
+      about: `A fuel rod is a note edited in the last ${WINDOW} days, taller and brighter the livelier it is; the ${FUEL} liveliest are drawn, the liveliest in the middle. A control rod is a stale note that other notes still link to, pushed deeper the more notes link to it; the ${CONTROL} most linked are drawn. Each coolant loop is one of the ${LOOPS} topics with the most edited notes; its pipes are wider the bigger its share.`,
       legend: [{ color: theme.palette[0], text: "fuel rod = a note edited lately, colour = topic" }, { color: mix(theme.fg, theme.bg, 0.25), text: "control rod = a stale note others link to" }, { color: HOT, text: "hot leg" }, { color: COLD, text: "cold leg, back to the vessel" }], insights: out,
     });
     frame.controls({ lines: ["Pick a rod to open its note, a loop to see only its topic"], buttons: [] });

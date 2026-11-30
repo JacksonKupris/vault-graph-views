@@ -48,6 +48,9 @@ export function check(data) {
   return out;
 }
 
+// an input that names notes, none of which the data holds, was made from other data
+const noneOf = (data, ids) => { const own = new Set(data.nodes.map(n => n.id)); return ids.length > 0 && !ids.some(id => own.has(id)); };
+
 // What one view needs on top of check(data). Same rule: a list of problems, never a throw.
 export function checkInputs(view, data, inputs) {
   const out = [], inp = inputs || {};
@@ -72,6 +75,7 @@ export function checkInputs(view, data, inputs) {
     if (w.level.length !== w.ids.length) out.push(`inputs.web has ${w.ids.length} ids and ${w.level.length} levels: they should be the same`);
     const bad = w.edges.filter(e => !(e[0] >= 0 && e[0] < w.ids.length && e[1] >= 0 && e[1] < w.ids.length)).length;
     if (bad) out.push(`${bad} of inputs.web.edges don't name two of its ids`);
+    if (noneOf(data, w.ids)) out.push("inputs.web names no note that is in data.nodes: it is from other data");
     for (const k of ["mean", "maxLevel", "incoherence"]) if (typeof w.stats[k] !== "number") out.push(`inputs.web.stats.${k} should be number, is ${typeOf(w.stats[k])}`);
     if (out.length) return out;
   }
@@ -83,6 +87,7 @@ export function checkInputs(view, data, inputs) {
     const at = new Set(inp.subway.stations.filter(s => typeof s.x === "number" && typeof s.y === "number").map(s => s.id));
     const lost = inp.subway.lines.flatMap(l => l.stops).filter(id => !at.has(id)).length;
     if (lost) out.push(`${lost} stops of inputs.subway have no station with an x and a y`);
+    if (noneOf(data, inp.subway.stations.map(s => s.id))) out.push("inputs.subway has no station that is in data.nodes: it is from other data");
   }
   if (view === "cas9" && inp.scan != null) {
     if (typeOf(inp.scan) !== "object") return [`inputs.scan should be object, is ${typeOf(inp.scan)}`];

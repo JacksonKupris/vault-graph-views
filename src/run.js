@@ -14,10 +14,25 @@ import { makeStage } from "./stage.js";
 import { makeOrbit } from "./orbit.js";
 import { makeFrame } from "./frame.js";
 import { nearest, project } from "./pick.js";
+import { tooFew } from "./scenes/few.js";
+
+// What a host holds when the computer gives no 3D graphics: the same handle, over a screen that says so and offers the graph.
+function noGraphics(el, def, o) {
+  const frame = makeFrame(el, o.theme), act = o.onAction || (() => {});
+  const empty = tooFew(frame, act, "No 3D graphics", ["This view needs 3D graphics (WebGL).", "It is switched off or not available here."]);
+  const none = () => null;
+  return {
+    view: def.id, resize() {}, fits: () => true, keyAt: none, noteAt: none, pageAt: none, mark() {}, update() {}, stat: empty.stat, today: none,
+    turn: none, snapshot: none, extent: none, cost: none, tilt: () => false, api: empty.api, dispose() { frame.dispose(); },
+  };
+}
 
 export function runScene(el, def, o) {
   // a scene whose light depends on what it was given (the City by day or night) names its stage from the inputs
-  const stage = makeStage(el, o.theme, typeof def.stage === "function" ? def.stage(o.inputs) : def.stage), frame = makeFrame(el, o.theme);
+  let stage;
+  try { stage = makeStage(el, o.theme, typeof def.stage === "function" ? def.stage(o.inputs) : def.stage); }
+  catch (e) { console.warn("vault-graph-views: no 3D graphics:", e.message); return noGraphics(el, def, o); }
+  const frame = makeFrame(el, o.theme);
   let raf = 0, dead = false, over = null, marks = new Map(), hovering = false, last = 0;
   // Motion is on when the host asks for it (o.motion) and the person hasn't asked for less: a scene's tick(t) moves its lights, and a
   // scene that says drift turns slowly while the pointer is away from it. The drawing then repeats every frame; otherwise only on change.
@@ -37,9 +52,11 @@ export function runScene(el, def, o) {
   };
   const invalidate = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
   const keyAt = (x, y) => { const b = stage.canvas.getBoundingClientRect(); orbit.apply(); return nearest(stage, scene.targets(), x - b.left, y - b.top); };
+  // the picture changed under the pointer: what was said about the thing it rested on goes
+  const unrest = () => { frame.tip(null); frame.under(null); over = null; };
   const orbit = makeOrbit(stage, {
     ...def.home, onChange: invalidate,
-    onClick(x, y) { const k = keyAt(x, y); if (k) { scene.click(k); invalidate(); } },
+    onClick(x, y) { const k = keyAt(x, y); if (k) { scene.click(k); unrest(); invalidate(); } },
     onHover(x, y) {
       const k = keyAt(x, y), b = stage.canvas.getBoundingClientRect();
       stage.canvas.style.cursor = k ? "pointer" : "";
@@ -82,7 +99,7 @@ export function runScene(el, def, o) {
     pageAt(at) { orbit.apply(); const p = project(stage, at), b = stage.canvas.getBoundingClientRect(); return p && { x: p.x + b.left, y: p.y + b.top }; },
     // notes the host wants to stand out: Map or object of note id -> how many things are wrong (1 or more), with the legend text; null or empty clears
     mark(notes, text) { marks = notes instanceof Map ? notes : new Map(Object.entries(notes || {})); frame.mark(marks.size ? text || "needs attention" : null); invalidate(); },
-    update(inputs) { scene.update(inputs || {}); refit(); invalidate(); },
+    update(inputs) { scene.update(inputs || {}); unrest(); refit(); invalidate(); },
     stat: () => scene.stat(),
     today: () => (scene.today ? scene.today() : null),
     // how the view is turned now; with { yaw, pitch, dist } (any of them), turns it there

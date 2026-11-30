@@ -3,7 +3,7 @@
 // stale note, and a vault with nothing edited or stale says what it needs.
 //   node tests/test_reactor.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { reactorLayout, WINDOW, FUEL, PITCH } from "../src/scenes/reactor.js";
+import { reactorLayout, WINDOW, FUEL, CONTROL, PITCH } from "../src/scenes/reactor.js";
 
 const NAME = "reactor", { ok, same, done } = checks(NAME);
 
@@ -16,12 +16,11 @@ const data = { nodes, links: [], clusters: [{ id: 0, name: "Zero", label: "Zero"
 
 const L = reactorLayout(data);
 same("edited in the window, went stale in it, stale at all", [L.edited, L.wentStale, L.stale], [5, 2, 3]);
-same("k is the notes edited for each that went stale", L.k, 2.5);
+ok(!("k" in L), "no ratio: edited and went stale are counted over different notes");
 same("a fuel rod for each edited note, the liveliest first and in the middle", [L.fuel.map(f => f.id), L.fuel[0].at], [["e1", "e2", "e4", "e5", "e3"], [0, 0]]);
 ok(L.fuel.every((f, i) => !i || f.h <= L.fuel[i - 1].h), "a livelier note is a taller rod");
 same("a control rod for each stale note others link to, the most linked first and deepest", L.control.map(c => [c.id, c.links, +c.depth.toFixed(2)]), [["s2", 5, 1], ["s1", 3, 0.7]]);
 same("a loop for each topic with edited notes, the busiest first", L.loops.map(l => [l.name, l.edited, l.share]), [["Zero", 3, 0.6], ["One", 2, 0.4]]);
-same("nothing went stale: no k", reactorLayout({ ...data, nodes: nodes.filter(n => !/^s[13]$/.test(n.id)) }).k, null);
 const crowd = Array.from({ length: 50 }, (_, i) => N("n" + i, { age: i % 30 })), full = reactorLayout({ ...data, nodes: crowd });
 same("the core holds at most its limit and counts every edited note", [full.fuel.length, full.edited], [FUEL, 50]);
 const far = Math.max(...full.fuel.map(f => Math.hypot(...f.at))), near = new Set(full.fuel.map(f => f.at.map(v => v.toFixed(3)).join()));
@@ -42,7 +41,13 @@ try {
   same("the view says which it is, and what it asks of the host", await ev(`[${V}.view, VaultGraphViews.VIEWS.find(v => v.id === "reactor").actions]`), ["reactor", ["graph"]]);
   const pic = await page.pixels();
   ok(pic.lit > 20000 && pic.colours > 10, `the reactor is drawn (${pic.lit} pixels, ${pic.colours} colour groups)`);
-  ok(/^k \d+\.\d\d · \d+ notes? edited in 30 days · \d+ went stale · \d+ control rods?$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
+  ok(/^\d+ notes? edited in 30 days(, \d+ drawn)? · (\d+|none) went stale · (\d+ control rods?|\d+ of \d+ control rods drawn)$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
+  // more than the hall holds: the line says how many there are and how many are drawn
+  const many = [...Array.from({ length: 50 }, (_, i) => N("n" + i, { age: i % 30 })), ...Array.from({ length: 15 }, (_, i) => N("c" + i, { age: 400, inlinks: i + 1 }))];
+  same("a full core mounts", await page.mount("reactor", undefined, { ...data, nodes: many }), null);
+  same("the stat line counts them all and says what is drawn", await text(".vgv-stat"), `50 notes edited in 30 days, ${FUEL} drawn · none went stale · ${CONTROL} of 15 control rods drawn`);
+  ok(!/\bk (is|=)|get k\b|no k\b/.test(await text(".vgv-frame")), "no ratio called k is on screen");
+  await page.mount("reactor", undefined, aged); await page.drawn();
   ok((await text(".vgv-legend")).includes("control rod = a stale note others link to"), "the legend explains the control rods");
   await page.shot("reactor");
   const lay = await ev(`(() => { const l = ${A}.layout(); return { fuel: l.fuel.map(f => f.id), control: l.control.map(c => c.id), loops: l.loops.map(x => x.cluster) }; })()`);

@@ -44,9 +44,11 @@ export function modesOf(n, bars) {
 }
 
 // How the notes of a mode fall into two halves: the ones that swing up and the ones that swing down (a note near the still line between them is on neither).
-export function halves(vector, still = 0.05) {
+export const STILL = 0.05;
+export const sideOf = (x, still = STILL) => (x > still ? 1 : x < -still ? -1 : 0);
+export function halves(vector, still = STILL) {
   const up = [], down = [], rest = [];
-  vector.forEach((x, i) => (x > still ? up : x < -still ? down : rest).push(i));
+  vector.forEach((x, i) => [down, rest, up][sideOf(x, still) + 1].push(i));
   return { up, down, rest };
 }
 

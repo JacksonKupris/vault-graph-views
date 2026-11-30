@@ -167,7 +167,8 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       scene.add(dome); dome.position.copy(camera.position);
       renderer.setClearColor(a); if (fog) scene.fog.color.copy(a);
     },
-    render() { if (composer) composer.render(); else renderer.render(scene, camera); },
+    // with nothing to draw (an empty state), no glow: its passes would shift the theme's background
+    render() { if (composer && scene.children.some(o => o.isMesh || o.isPoints || o.isLine || o.isGroup)) composer.render(); else renderer.render(scene, camera); },
     // one frame, counted: draw calls and triangles of every pass, and the time until the drawing has finished
     cost() {
       const info = renderer.info; info.autoReset = false; info.reset();

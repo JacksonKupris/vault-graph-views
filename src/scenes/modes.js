@@ -7,7 +7,7 @@
 import { InstancedMesh, SphereGeometry, MeshStandardMaterial, Matrix4, Color, PlaneGeometry, Mesh, BufferGeometry, BufferAttribute, LineSegments, LineBasicMaterial, DoubleSide, Float32BufferAttribute } from "three";
 import { modeInsights } from "../insights.js";
 import { plural, clip } from "../text.js";
-import { vaultModes, halves } from "../modes.js";
+import { vaultModes, halves, sideOf } from "../modes.js";
 
 export const UP = "#f59e0b", DOWN = "#38bdf8", RISE = 6, SWING = 0.18, GRID = 44;
 
@@ -57,7 +57,7 @@ export const modes = {
     const swing = i => mode().vector[i];
     const stat = () => {
       const f = hovered != null ? hovered : selected;
-      if (f != null) return `${name(f)} · ${Math.abs(swing(f)) < 0.05 ? "on a nodal line" : swing(f) > 0 ? "swings up" : "swings down"} ${Math.abs(swing(f)).toFixed(2)} in mode ${k + 1}`;
+      if (f != null) return `${name(f)} · ${["swings down", "on a nodal line", "swings up"][sideOf(swing(f)) + 1]} ${Math.abs(swing(f)).toFixed(2)} in mode ${k + 1}`;
       const h = split();
       return `Mode ${k + 1} of ${V.modes.length} · ${h.up.length} up, ${h.down.length} down · frequency ${mode().freq.toFixed(2)}`;
     };
@@ -102,13 +102,13 @@ export const modes = {
       for (let i = 0; i < n; i++) {
         const [x, z] = place(i), f = i === (hovered != null ? hovered : selected), r = size(i) * (f ? 1.5 : 1);
         m.makeScale(r, r, r).setPosition(x, height[i] + r * 0.6, z); beads.setMatrixAt(i, m);
-        col.copy(still).lerp(v[i] >= 0 ? up : down, Math.min(1, Math.abs(v[i]) ** 0.8 * 1.25 + 0.25)); if (f) col.set(theme.fg); beads.setColorAt(i, col);
+        if (sideOf(v[i])) col.copy(still).lerp(v[i] > 0 ? up : down, Math.min(1, Math.abs(v[i]) ** 0.8 * 1.25 + 0.25)); else col.set(theme.muted); if (f) col.set(theme.fg); beads.setColorAt(i, col);
       }
       beads.instanceMatrix.needsUpdate = true; if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
     }
     function setMode(next) { k = Math.max(0, Math.min(V.modes.length - 1, next)); paintStill(); explain(); controls(); shape(); invalidate(); }
     function open(i) { selected = i; refresh(); shape(); invalidate(); onOpen(V.ids[i]); }
-    const targets = () => V.ids.map((id, i) => { const [x, z] = place(i); return { at: [x, height[i] + 0.4, z], r: size(i) * 1.2, key: { kind: "note", id, tip: `${name(i)} · ${Math.abs(swing(i)) < 0.05 ? "still" : swing(i) > 0 ? "up" : "down"} ${Math.abs(swing(i)).toFixed(2)}` } }; });
+    const targets = () => V.ids.map((id, i) => { const [x, z] = place(i); return { at: [x, height[i] + 0.4, z], r: size(i) * 1.2, key: { kind: "note", id, tip: `${name(i)} · ${["down", "still", "up"][sideOf(swing(i)) + 1]} ${Math.abs(swing(i)).toFixed(2)}` } }; });
     // a note moving under a finger is hard to hit: the sheet holds while a finger or the mouse is down, and rings again a moment after
     const down_ = () => { touching = true; clearTimeout(settle); }, up_ = () => { clearTimeout(settle); settle = setTimeout(() => { touching = false; last = null; invalidate(); }, 1500); };
     stage.canvas.addEventListener("pointerdown", down_, true); addEventListener("pointerup", up_); addEventListener("pointercancel", up_);
@@ -126,6 +126,7 @@ export const modes = {
       api: {
         modes: () => V.modes, ids: () => V.ids, mode: () => k, setMode, playing: () => playing, moving: () => playing && !touching, hold(p) { playing = false; if (p != null) phase = p; shape(); controls(); invalidate(); },
         span: () => Math.max(spanX, spanZ), rise: () => rise, selected: () => (selected == null ? null : V.ids[selected]), heights: () => Array.from(height), sheetHeights: () => Array.from(sheet.attributes.position.array.filter((_, i) => i % 3 === 1)), split,
+        tones: () => V.ids.map((_, i) => { beads.getColorAt(i, col); return col.getHexString(); }),
       },
       dispose() { clearTimeout(settle); stage.canvas.removeEventListener("pointerdown", down_, true); removeEventListener("pointerup", up_); removeEventListener("pointercancel", up_); for (const o of [skin, mesh, beads, wire]) o.material.dispose(); sheet.dispose(); springs.dispose(); },
     };
