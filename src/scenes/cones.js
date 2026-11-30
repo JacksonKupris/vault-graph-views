@@ -118,7 +118,7 @@ const isoOf = day => new Date(day * DAY).toISOString().slice(0, 10);
 
 export const cones = {
   id: "cones", name: "Light cones", hint: "What a note rested on and what it touched",
-  home: { yaw: 0.7, pitch: 0.32, dist: 52, fill: 0.84, min: 14, max: 120 }, stage: { light: "camera", fog: [70, 170], ambient: 0.6, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
+  home: { yaw: 0.7, pitch: 0.32, dist: 52, fill: 0.88, min: 14, max: 120 }, stage: { light: "camera", fog: [70, 170], ambient: 0.6, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
   actions: ["graph"],
   build({ stage, frame, orbit, lift, data, inputs, motion, onOpen, onAction, theme, invalidate }) {
     const G = causalGraph(data.nodes, data.links), ids = [...G.day.keys()];

@@ -44,6 +44,7 @@ export function runScene(el, def, o) {
       const k = keyAt(x, y), b = stage.canvas.getBoundingClientRect();
       stage.canvas.style.cursor = k ? "pointer" : "";
       frame.tip(k && k.tip ? k.tip : null, x - b.left, y - b.top);
+      frame.under(k ? { x: x - b.left, y: y - b.top } : null); invalidate();
       if ((k && k.kind + k.id) === (over && over.kind + over.id)) return;
       over = k;
       if (scene.hover) { scene.hover(k); invalidate(); }

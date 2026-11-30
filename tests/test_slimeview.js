@@ -42,6 +42,7 @@ try {
   ok(await page.press("Hold the growth") && !(await ev(`${A}.playing()`)), "Hold stops it");
   const held = await ev(`${A}.widths()`); await wait(300); await page.drawn();
   same("held, it does not change", await ev(`${A}.widths()`), held);
+  await ev(`${A}.setStep(2)`); await page.drawn();   // a slow computer can have grown to the end already, where End is off
   ok(await page.press("Jump to the finished backbone"), "End is there to press");
   same("it jumps to the last step", await ev(`${A}.step()`), await ev(`${A}.steps()`));
   ok(await page.press("Start again from tubes of equal width"), "and at the end Play becomes Grow again");

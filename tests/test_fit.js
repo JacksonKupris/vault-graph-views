@@ -41,6 +41,26 @@ try {
   await tall.ev("window.__views.resize()");
   await tall.drawn();
   same("a resize leaves a turned view where the person put it", await tall.ev("window.__views.turn()"), turned);
+  // a name that comes up under the pointer, resting on a thing, must not take the press from it. Names are made big
+  // here so that showing them is sure to cover dots, whatever font the computer has
+  await wide.mount("cones");
+  await wide.ev("window.__views.tilt(false); const c = document.createElement('style'); c.textContent = '.vgv-labels * { font-size: 34px !important }'; document.head.appendChild(c)");
+  await new Promise(r => setTimeout(r, 1500));
+  const points = (await wide.grid(6)).filter(p => p.key && p.key.kind === "note"), dots = [...new Map(points.map(p => [p.key.id, p])).values()].slice(0, 25);
+  const stolen = [], onName = p => wide.ev(`(() => { const e = document.elementFromPoint(${p.x}, ${p.y}); return e.tagName === "CANVAS" ? null : e.textContent.slice(0, 40); })()`);
+  let tried = 0;
+  for (const p of dots) {
+    await wide.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 450 });
+    await wide.drawn();
+    if (await onName(p)) continue;   // a name already standing there is what a press is aimed at
+    tried++;
+    await wide.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y });
+    await wide.drawn();
+    const on = await onName(p);
+    if (on) stolen.push(on);
+  }
+  ok(tried > 5, `there are bare dots to point at (${tried})`);
+  same("no name takes the press from the dot under the pointer", stolen, []);
   same("no errors in the pages", [...await wide.errors(), ...await tall.errors()], []);
 } catch (e) {
   ok(false, "the test itself failed: " + e.message);

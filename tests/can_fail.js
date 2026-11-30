@@ -15,6 +15,7 @@ const BREAKS = [
   { what: "the model is centred on the pane, under the buttons", file: "src/stage.js", from: "H - (top + tall / 2)];", to: "H - H / 2];", test: "test_pass_rules.js" },
   { what: "a phone looks at a ground layout from the same low angle", file: "src/run.js", from: "[0, 0.2, 0.4].map(", to: "[0].map(", test: "test_fit.js" },
   { what: "names are placed as if the picture were not re-centred", file: "src/pick.js", from: "v.applyMatrix4(cam.projectionMatrix);", to: "v.applyMatrix4(cam.projectionMatrix); v.x = 0;", test: "test_fit.js" },
+  { what: "a name that comes up under the pointer takes the press", file: "src/run.js", from: "frame.under(k ? { x: x - b.left, y: y - b.top } : null);", to: "frame.under(null);", test: "test_fit.js" },
   { what: "a resize pulls a turned view back to its opening angle", file: "src/orbit.js", from: "if (!turned && lifted && !pan) s.pitch = home.pitch;", to: "if (lifted && !pan) s.pitch = home.pitch;", test: "test_fit.js" },
   { what: "the legend sits on top of the stat line", file: "src/frame.js", from: `display: "flex", flexWrap: "wrap", gap: "2px 12px"`, to: `marginTop: "-30px", display: "flex", flexWrap: "wrap", gap: "2px 12px"`, test: "test_pass_rules.js" },
   { what: "the Heat clock's dials say they fit whatever shape the pane takes", file: "src/scenes/clock.js", from: "fits: aspect => (aspect < 1) === vertical,", to: "fits: () => true,", test: "test_clock.js" },
