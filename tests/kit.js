@@ -63,8 +63,9 @@ export async function openDev(o = {}) {
       await drawn();
     },
     async press(title) {
-      const at = await ev(`(() => { const b = [...document.querySelectorAll(".vgv-frame button")].find(b => b.title === ${JSON.stringify(title)} && !b.disabled); if (!b) return null;
-        const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return document.elementFromPoint(x, y) === b ? { x, y } : null; })()`);
+      // a name on the picture and a button can offer the same thing: the first of them that is on screen and uncovered
+      const at = await ev(`(() => { for (const b of document.querySelectorAll(".vgv-frame button")) { if (b.title !== ${JSON.stringify(title)} || b.disabled) continue;
+        const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (document.elementFromPoint(x, y) === b) return { x, y }; } return null; })()`);
       if (!at) return false;
       await page.click(at);
       return true;
