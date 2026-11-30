@@ -44,7 +44,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   // percentile of their distance from it, so a few far outliers (one stray note) do not shrink the rest to a speck.
   // fit(homeDist) is called when the scene is built or changes; orbit() then looks at the centre and stands back in
   // proportion to the radius. changed() says whether what the scene holds is not what fit() last measured.
-  const centre = new Vector3(), tmp = new Vector3(), box = new Box3(), at = new Vector3(), mat = new Matrix4(), corner = new Vector3(); let fitK = 1, seen = "";
+  let reach = null; const centre = new Vector3(), tmp = new Vector3(), box = new Box3(), at = new Vector3(), mat = new Matrix4(), corner = new Vector3(); let fitK = 1, seen = "";
   // a backdrop (the sky, the ground under a city: userData.backdrop) is not what the scene holds: it is never framed or measured
   const holds = () => { let n = 0; scene.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints) && !o.userData.backdrop) n += 1 + (o.isInstancedMesh ? o.count : 0) + (o.geometry && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0); }); return n; };
   // whole: a scene where nothing is a stray (every Subway line is read) is framed to hold all of it
@@ -61,9 +61,12 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     });
     return pts.filter(p => Number.isFinite(p.x + p.y + p.z));
   }
-  function fit(homeDist) {
+  // wanted(aspect): a scene that knows how far back the opening view stands to fill a pane of that shape (the Heat clock's
+  // flat dials); without it, the distance comes from a ball around what is drawn
+  function fit(homeDist, wanted) {
     const good = drawn();
     seen = holds();
+    reach = wanted ? aspect => wanted(aspect) / homeDist : null;
     if (!good.length) { centre.set(0, 0, 0); fitK = 1; return; }
     centre.set(mid(good.map(p => p.x)), mid(good.map(p => p.y)), mid(good.map(p => p.z)));
     const d = good.map(p => p.distanceTo(centre)).sort((p, q) => p - q), r = d[Math.min(d.length - 1, Math.floor(d.length * high))] * (whole ? 1.18 : 1.05);
@@ -88,7 +91,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     // the fog stands back with it, or the scene would fade into it
     // long: seen from far off through a narrow lens (the same size on screen, next to no perspective)
     orbit(yaw, pitch, far, pan, long = false) {
-      const back = fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
+      const back = reach ? reach(camera.aspect) : fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
       const fov = long ? LONG : WIDE, away = dist * (Math.tan((WIDE * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)), extra = away - dist;
       const end = Math.max(400, away * 3);
       if (camera.fov !== fov || camera.far !== end) { camera.fov = fov; camera.far = end; camera.updateProjectionMatrix(); }

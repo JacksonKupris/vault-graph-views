@@ -22,7 +22,7 @@ try {
   for (const view of all) {
     if (await page.mount(view) !== null) { ok(false, `${view} mounts`); continue; }
     await page.drawn();
-    const flatFirst = !(await ev(`${V}.tilt()`));   // Radar and the Heat clock open flat
+    const flatFirst = !(await ev(`${V}.tilt()`));   // the Heat clock opens flat
     if (flatFirst) await ev(`${V}.tilt(true)`);
     const home = await turn(), deep = await depth();
     same(`${view}: the host can lay it flat`, await ev(`${V}.tilt(false)`), false);
@@ -31,7 +31,7 @@ try {
     ok(flat.pitch >= 1.49, `${view}: flat looks straight down (pitch ${flat.pitch.toFixed(2)})`);
     ok(shallow < 0.2 && shallow < deep / 2, `${view}: flat shows next to no depth (a step up is ${shallow.toFixed(2)} of a step across; ${deep.toFixed(2)} in 3D)`);
     const near = await grows(flat.dist * 0.2);
-    if (view !== "radar" && view !== "clock") ok(Math.abs(near - 1) < 0.1, `${view}: flat has next to no perspective (a step looks ${near.toFixed(2)} times as long when higher up)`);
+    if (view !== "clock") ok(Math.abs(near - 1) < 0.1, `${view}: flat has next to no perspective (a step looks ${near.toFixed(2)} times as long when higher up)`);
     const b = await size(), from = { x: b.x + b.w * 0.55, y: b.y + b.h * 0.6 }, was = await at([0, 0, 0]);
     await page.drag(from, { x: from.x - 120, y: from.y - 40 });
     const slid = await turn(), now = await at([0, 0, 0]);

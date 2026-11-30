@@ -17,7 +17,6 @@ import { loadpaths } from "./scenes/loadpaths.js";
 import { modes } from "./scenes/modes.js";
 import { slime } from "./scenes/slime.js";
 import { city } from "./scenes/city.js";
-import { radar } from "./scenes/radar.js";
 import { clock } from "./scenes/clock.js";
 import { foodweb } from "./scenes/foodweb.js";
 import { subway } from "./scenes/subway.js";
@@ -25,12 +24,12 @@ import { atom } from "./scenes/atom.js";
 import { station } from "./scenes/station.js";
 import { reactor } from "./scenes/reactor.js";
 
-const SCENES = { cas9, genome, cones, loadpaths, modes, slime, radar, clock, foodweb, subway, city, atom, station, reactor };
+const SCENES = { cas9, genome, cones, loadpaths, modes, slime, clock, foodweb, subway, city, atom, station, reactor };
 export const VIEWS = Object.values(SCENES).map(s => ({ id: s.id, name: s.name, hint: s.hint, actions: s.actions || [], under: (s.home.minPitch || 0) < 0 }));
 
 // Views merged into another one: a host's saved choice or a link to the old id opens the replacement, with the inputs that
 // make it look as the old one did. What the host passes wins.
-export const RETIRED = { cyberpunk: { view: "city", inputs: { night: true } } };
+export const RETIRED = { cyberpunk: { view: "city", inputs: { night: true } }, radar: { view: "clock", inputs: {} } };
 
 export function mountViews(el, { view = "city", data, inputs, onOpen, onAction, onTilt, theme, motion = false } = {}) {
   const old = RETIRED[view];
