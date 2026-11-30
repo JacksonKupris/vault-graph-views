@@ -1,9 +1,9 @@
 // City: what it adds to the shared city layout on a hand-built vault (a known answer: the town hall, the cranes), then the
 // real dev page in headless Chrome: buildings, halls and cranes are drawn, the stat line names the tallest, "Show tallest"
-// picks it without opening it, a real click opens a note, and Cyberpunk still gets its spire from the same layout.
+// picks it without opening it, a real click opens a note, and Day / Night changes the look and nothing else.
 //   node tests/test_city.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cityLayout } from "../src/scenes/cyberpunk.js";
+import { cityLayout } from "../src/scenes/city.js";
 
 const NAME = "city", { ok, same, done } = checks(NAME);
 
@@ -14,14 +14,12 @@ const nodes = [N("a", { inlinks: 9 }), N("b", { inlinks: 3, born: day(2) }), N("
 const clusters = [{ id: 0, name: "Zero", label: "Zero", size: 4 }, { id: 1, name: "One", label: "One", size: 1 }];
 const data = { nodes, links: [], clusters, wanted: [], quality: { stale_days: 180 } };
 
-const L = cityLayout(data, { hall: true, now: NOW }), by = id => L.towers.find(t => t.n.id === id), plain = cityLayout(data, { now: NOW });
-same("the topic's map is a town hall", [by("m0").kind, L.towers.filter(t => t.kind === "spire").length], ["hall", 0]);
-same("and a spire when no hall is asked for", plain.towers.find(t => t.n.id === "m0").kind, "spire");
+const L = cityLayout(data, { now: NOW }), by = id => L.towers.find(t => t.n.id === id);
+same("the topic's map is a town hall", by("m0").kind, "hall");
 ok(by("m0").h < by("c").h + 1 && by("m0").h < by("a").h, "a hall is low: it never hides the buildings");
 ok(by("m0").z > Math.max(...L.towers.filter(t => t.kind === "tower" && t.d === 0).map(t => t.z)), "a hall stands at its district's front, before every building");
 same("the buildings written in the last week are new, newest first", L.fresh, ["b", "c"]);
 same("an older note, a note with no date and the map are not", ["d", "old", "m0"].filter(id => L.fresh.includes(id)), []);
-same("everything else stands where Cyberpunk puts it", L.towers.filter(t => t.kind === "tower").map(t => [t.n.id, t.x, t.z, t.h]), plain.towers.filter(t => t.kind === "tower").map(t => [t.n.id, t.x, t.z, t.h]));
 const many = { ...data, nodes: Array.from({ length: 30 }, (_, i) => N("n" + i, { inlinks: 1, born: day(1) })) };
 same("at most 15 are new at once", cityLayout(many, { now: NOW }).fresh.length, 15);
 
@@ -36,7 +34,7 @@ try {
   const fresh = { ...all, nodes: all.nodes.map(n => (own.includes(n.id) ? { ...n, born: today } : n)) };
   same("City mounts with the sample graph", await page.mount("city", undefined, fresh), null);
   await ev(`${A}.hold()`); await page.drawn();
-  same("the view says which it is, and what it asks of the host", await ev(`[${V}.view, VaultGraphViews.VIEWS.find(v => v.id === "city").actions]`), ["city", ["graph"]]);
+  same("the view says which it is, and what it asks of the host", await ev(`[${V}.view, VaultGraphViews.VIEWS.find(v => v.id === "city").actions]`), ["city", ["graph", "look"]]);
   const [towers, halls, cranes, mocs] = await ev(`[${A}.towers(), ${A}.halls(), ${A}.cranes(), window.__DATA.nodes.filter(n => n.moc).length]`);
   ok(towers >= 10, `buildings are built (${towers})`);
   ok(mocs > 0 && halls > 0 && halls <= mocs, `the sample's maps are town halls (${halls} of ${mocs} maps)`);
@@ -64,11 +62,22 @@ try {
   ok(!!note, "a building is on screen to click");
   if (note) { await page.click(note); same("a click opens the note", await ev("window.__opened"), note.id); }
 
-  same("Cyberpunk mounts on the same data", await page.mount("cyberpunk", undefined, fresh), null);
-  same("and has spires, no halls and no cranes", await ev(`[${A}.halls(), ${A}.cranes()]`), [0, 0]);
+  // Day / Night: one view in two looks. The button asks the host, which keeps the choice and mounts it again
+  const counts = () => ev(`[${A}.night(), ${A}.towers(), ${A}.halls(), ${A}.cranes()]`);
+  same("by day it says so", await counts(), [false, towers, halls, cranes]);
+  ok(await page.press("Show the city at night"), "a Night button is offered");
+  same("which asks the host for the night look", await ev("[window.__actions, window.__actionDetail]"), [["look"], { night: true }]);
+  await ev(`${A}.hold()`); await page.drawn();
+  same("the host mounts the night city: the same buildings, halls and cranes", await counts(), [true, towers, halls, cranes]);
+  ok(await page.press("Show the city by day"), "and a Day button leads back");
+  same("which asks for the day look", await ev("window.__actionDetail"), { night: false });
+  same("a saved Cyberpunk view opens City", await page.mount("cyberpunk", undefined, fresh), null);
+  same("at night", await ev(`[${V}.view, ${A}.night()]`), ["city", true]);
+  same("Cyberpunk is not offered as a view of its own", await ev(`VaultGraphViews.VIEWS.some(v => v.id === "cyberpunk")`), false);
+  same("and a host can look its replacement up", await ev("VaultGraphViews.RETIRED.cyberpunk"), { view: "city", inputs: { night: true } });
   const corner = () => ev(`(async () => { const img = new Image(); img.src = ${V}.snapshot(); await img.decode(); const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d"); x.drawImage(img, 0, 0); return [...x.getImageData(2, 2, 1, 1).data].slice(0, 3); })()`);
   const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
-  same("Cyberpunk has no sky", await ev(`${A}.sky()`), null);
+  same("the night city has no sky of its own", await ev(`${A}.sky()`), null);
   const bare = await corner(), dist = await ev(`${A}.back()`);
 
   // the sky: its glow follows the hour, stars only at night, and the open ground is never what the camera frames
@@ -78,7 +87,7 @@ try {
   ok(far(sky[12].px, bare) > 4 && far(sky[12].px, sky[19].px) > 4, `the sky is drawn, and noon's is not dusk's (${sky[12].px} · ${sky[19].px} · no sky ${bare})`);
   ok(far(sky[12].px, bare) < 90 && far(sky[19].px, bare) < 90, `the sky stays near the theme background, so the frame text still reads (${sky[12].px} · ${sky[19].px} · no sky ${bare})`);
   const cityDist = await ev(`${A}.back()`);
-  ok(Math.abs(cityDist - dist) < dist * 0.15, `the ground is not framed: the camera stands where it does over Cyberpunk (${cityDist.toFixed(0)} · ${dist.toFixed(0)})`);
+  ok(Math.abs(cityDist - dist) < dist * 0.15, `the ground is not framed: the camera stands where it does at night (${cityDist.toFixed(0)} · ${dist.toFixed(0)})`);
   await page.shot("city-night");
 
   same("two notes mount", await page.mount("city", undefined, { ...all, nodes: all.nodes.slice(0, 2), links: [] }), null);

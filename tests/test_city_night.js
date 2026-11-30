@@ -1,13 +1,13 @@
-// Cyberpunk: the layout on a hand-built vault (a known answer), then the real dev page in headless Chrome: towers are drawn,
+// City at night: the layout on a hand-built vault (a known answer), then the real dev page in headless Chrome: buildings are drawn,
 // a real click opens a note and arcs its links, the host's selection is marked, the darkest district can be shown and cleared,
 // and with too few notes it says what it needs.
-//   node tests/test_cyberpunk.js [--shots dir]
+//   node tests/test_city_night.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cityLayout } from "../src/scenes/cyberpunk.js";
+import { cityLayout } from "../src/scenes/city.js";
 import { districtsOf, fromMiddle, gridDims } from "../src/districts.js";
 import { staleOf, activityOf } from "../src/notes.js";
 
-const NAME = "cyberpunk", { ok, same, done } = checks(NAME);
+const NAME = "city night", { ok, same, done } = checks(NAME);
 
 // topic 0: a (most linked), b, c(old); topic 1: d, e(isolated); f is in no linked topic; p is a person; m0 is topic 0's map
 const N = (id, extra) => ({ id, name: id, cluster: 0, inlinks: 0, mentions: 0, bc: 0, recent: 0, words: 100, age: 1, tasks: 0, isolated: false, ...extra });
@@ -27,29 +27,29 @@ ok(!staleOf(data)(N("Daily Standup 2020-01-01", { age: 999 })), "a note named fo
 ok(activityOf(nodes)(nodes[1]) > activityOf(nodes)(nodes[2]), "a fresh note is livelier than an old one");
 
 const L = cityLayout(data), by = id => L.towers.find(t => t.n.id === id);
-same("a tower for every note of a district, a spire for its map, a stall for the rest", [L.towers.filter(t => t.kind === "tower").length, L.towers.filter(t => t.kind === "spire").length, L.towers.filter(t => t.kind === "stall").map(t => t.n.id).sort()], [4, 1, ["e", "f"]]);
+same("a building for every note of a district, a hall for its map, a stall for the rest", [L.towers.filter(t => t.kind === "tower").length, L.towers.filter(t => t.kind === "hall").length, L.towers.filter(t => t.kind === "stall").map(t => t.n.id).sort()], [4, 1, ["e", "f"]]);
 same("a person is not in the city", !!by("p"), false);
 ok(by("a").h > by("b").h && by("b").h > by("c").h, "a note the vault leans on stands taller");
 same("the stale note is dark and a fresh one is lit", [by("c").level, by("a").level > 0], [0, true]);
 const away = id => Math.hypot(by(id).x - L.districts[0].x, by(id).z - L.districts[0].z);
 ok(away("a") <= away("b") && away("b") <= away("c"), "the most relied-on note stands nearest its district's middle");
-ok(by("m0").h > by("a").h, "the spire is the tallest in its district");
+ok(by("m0").h < by("a").h, "the town hall is low");
 
 const page = await openDev();
 if (!page) { done(); skip(NAME); }
 const { ev } = page, V = "window.__views", A = `${V}.api`;
 const text = sel => ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).innerText || ""`);
 try {
-  same("Cyberpunk mounts with the sample graph", await page.mount("cyberpunk"), null);
+  same("City mounts at night", await page.mount("city", { night: true }), null);
   await ev(`${A}.hold()`); await page.drawn();
-  same("the view says which it is, and what it asks of the host", await ev(`[${V}.view, VaultGraphViews.VIEWS.find(v => v.id === "cyberpunk").actions]`), ["cyberpunk", ["graph"]]);
+  same("the view says which it is, and what it asks of the host", await ev(`[${V}.view, VaultGraphViews.VIEWS.find(v => v.id === "city").actions]`), ["city", ["graph", "look"]]);
   const towers = await ev(`${A}.towers()`);
   ok(towers >= 10, `towers are built (${towers})`);
   const pic = await page.pixels();
   ok(pic.lit > 2000 && pic.colours > 3, `the city is drawn (${pic.lit} pixels, ${pic.colours} colour groups)`);
-  ok(/^\d+ towers? · \d+ dark · \d+ districts?$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
+  ok(/^\d+ buildings? · \d+ new this week · tallest: .+$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
   ok((await text(".vgv-legend")).includes("beacon = open task"), "the legend explains the beacon");
-  await page.shot("cyberpunk");
+  await page.shot("city-night");
 
   const note = await page.find("note");
   ok(!!note, "a tower is on screen to click");
@@ -58,7 +58,7 @@ try {
     same("a click opens the note", await ev("window.__opened"), note.id);
     same("and selects it", await ev(`${A}.selected()`), note.id);
     ok(/( in · (dark|busy|dim)| · map of \d+ notes?$)/.test(await text(".vgv-stat")), `the stat line describes the tower: ${await text(".vgv-stat")}`);
-    await page.shot("cyberpunk-selected");
+    await page.shot("city-night-selected");
   }
   await ev(`${V}.update({ selected: null }); window.__opened = null`);
   same("the host can clear the selection", await ev(`${A}.selected()`), null);
@@ -80,8 +80,8 @@ try {
 
   // too few notes: it says what it needs, with a way on
   const all = await ev("window.__DATA");
-  same("two notes mount", await page.mount("cyberpunk", undefined, { ...all, nodes: all.nodes.slice(0, 2), links: [] }), null);
-  ok((await text(".vgv-controls")).includes("Cyberpunk needs notes in topics, linked to one another."), "with too few notes it says what it needs");
+  same("two notes mount", await page.mount("city", { night: true }, { ...all, nodes: all.nodes.slice(0, 2), links: [] }), null);
+  ok((await text(".vgv-controls")).includes("City needs notes in topics, linked to one another."), "with too few notes it says what it needs");
   ok(await page.press("Open the graph"), "and offers the graph");
   same("which asks the host", await ev("window.__actions"), ["graph"]);
   same("no errors in the page", await page.errors(), []);
