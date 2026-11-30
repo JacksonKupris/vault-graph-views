@@ -1,4 +1,4 @@
-// The real dev page (dist/dev.html) in headless Chrome, on the Notes view: it draws, a click on a note reaches the
+// The real dev page (dist/dev.html) in headless Chrome, on the City view: it draws, a click on a note reaches the
 // host's onOpen, a drag and a click on nothing don't, bad data is refused, dispose cleans up, and the benchmark
 // returns a result. Without Chrome on this computer the test is skipped and says so; on CI a missing Chrome is a
 // failure (cdp.cjs).
@@ -13,14 +13,17 @@ const { ev } = page, V = "window.__views";
 
 try {
   same("the page started without an error", await ev("window.__error || null"), null);
+  // the first test scene, every note as a sphere, is gone: no host can ask for it, and a host that names no view gets City
+  same("there is no Notes view", await ev(`${GLOBAL}.VIEWS.filter(v => v.id === "bodies" || v.name === "Notes").length`), 0);
+  same("a host that names no view gets City", await ev(`(() => { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0"; document.body.appendChild(d); const v = ${GLOBAL}.mountViews(d, { data: window.__DATA, onOpen() {}, onAction() {} }); const id = v.view; v.dispose(); d.remove(); return id; })()`), "city");
   ok((await ev("window.__DATA.nodes.length")) > 10, "the page has the sample data");
-  same("the Notes view mounts", await page.mount("bodies"), null);
-  same("the view says which it is", await ev(`${V}.view`), "bodies");
+  same("the City view mounts", await page.mount("city"), null);
+  same("the view says which it is", await ev(`${V}.view`), "city");
 
   // a failure's line goes away once another view mounts, so it never sits over a view that works
   ok(!!(await page.mount("no-such-view")), "an unknown view fails");
   ok((await ev(`document.getElementById("said").textContent`)).startsWith("Failed"), "the page says it failed");
-  await page.mount("bodies");
+  await page.mount("city");
   same("the failure line is gone after a good mount", await ev(`document.getElementById("said").textContent`), "");
 
   // views whose extra input is made for the sample graph, so a run on other data can't draw them (npm run look3d)
@@ -32,7 +35,7 @@ try {
   ok(pic.w > 300 && pic.h > 300, `the canvas fills the page (${pic.w} x ${pic.h})`);
   ok(pic.lit > 2000, `notes are drawn (${pic.lit} pixels differ from the background)`);
   ok(pic.colours > 3, `topics have their own colours (${pic.colours} colour groups)`);
-  await page.shot("notes");
+  await page.shot("city");
 
   // what is under each point of a grid
   const grid = await page.grid(12), hits = grid.filter(p => p.key && p.key.kind === "note"), empty = grid.find(p => !p.key);
@@ -63,7 +66,7 @@ try {
   ok((await page.refused("{ data: window.__DATA }")).includes("onOpen is required"), "a host without onOpen is refused");
 
   // dispose takes the canvas and the frame out again
-  same("dispose removes the canvas and the frame", await ev(`(() => { const d = document.createElement("div"); document.body.appendChild(d); const v = ${GLOBAL}.mountViews(d, { data: window.__DATA, onOpen() {} }); const had = [d.querySelectorAll("canvas").length, d.querySelectorAll(".vgv-frame").length]; v.dispose(); return [had, d.querySelectorAll("canvas").length, d.querySelectorAll(".vgv-frame").length, d.childNodes.length]; })()`), [[1, 1], 0, 0, 0]);
+  same("dispose removes the canvas and the frame", await ev(`(() => { const d = document.createElement("div"); document.body.appendChild(d); const v = ${GLOBAL}.mountViews(d, { data: window.__DATA, onOpen() {}, onAction() {} }); const had = [d.querySelectorAll("canvas").length, d.querySelectorAll(".vgv-frame").length]; v.dispose(); return [had, d.querySelectorAll("canvas").length, d.querySelectorAll(".vgv-frame").length, d.childNodes.length]; })()`), [[1, 1], 0, 0, 0]);
 
   // the benchmark runs and reports (a short run: this checks it works, not how fast this computer is)
   const el = "document.createElement('div')";

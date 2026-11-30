@@ -4,7 +4,6 @@
 import fs from "node:fs";
 import { IcosahedronGeometry } from "three";
 import { DATA_SHAPE, FOLD_SHAPE, SCAN_SHAPE, THEME_TOKENS, check, checkInputs, theme } from "../src/contract.js";
-import { layout } from "../src/scenes/bodies.js";
 import { DETAIL, sphereTriangles } from "../src/bench.js";
 import { checks } from "./kit.js";
 
@@ -62,7 +61,7 @@ const ragged = load(); ragged.strand.rows.pop();
 ok(checkInputs("genome", ragged, { fold: loadFold() }).some(p => p.includes("should be the same number")), "a strand whose days and rows differ in number is reported");
 const badLoop = loadFold(); badLoop.loops[0].b = badLoop.n;
 ok(checkInputs("genome", data, { fold: badLoop }).some(p => p.includes("1 of inputs.fold.loops")), "a loop to a day that is not on the strand is reported");
-same("the other views don't need a strand", [checkInputs("bodies", noStrand, {}), checkInputs("cas9", noStrand, {})], [[], []]);
+same("the other views don't need a strand", [checkInputs("city", noStrand, {}), checkInputs("cas9", noStrand, {})], [[], []]);
 
 const scan = () => ({ guide: "kiosk", where: "in every note", notes: [{ path: data.nodes[0].id, hits: 2 }] });
 same("a scan fits the contract", checkInputs("cas9", data, { scan: scan() }), []);
@@ -77,22 +76,12 @@ same("a scan that is not an object", checkInputs("cas9", data, { scan: "kiosk" }
 ok(checkInputs("cas9", data, { scan: { ...scan(), ids: "all" } }).some(p => p.includes("inputs.scan.ids should be array")), "a scope that is not a list is reported");
 same("a scope that is a list is fine", checkInputs("cas9", data, { scan: { ...scan(), ids: [data.nodes[0].id] } }), []);
 ok(checkInputs("cas9", data, { scan: { ...scan(), notes: [{ path: data.nodes[0].id }] } }).some(p => p.includes("inputs.scan.notes[0]")), "a scan note without its hits is reported");
-for (const view of ["bodies", "cas9"]) ok(checkInputs(view, data, { selected: 7 }).some(p => p.includes("inputs.selected should be string")), `${view}: a selection that is not a note's id is reported`);
+for (const view of ["city", "cas9"]) ok(checkInputs(view, data, { selected: 7 }).some(p => p.includes("inputs.selected should be string")), `${view}: a selection that is not a note's id is reported`);
 same("a selected note is fine", checkInputs("cas9", data, { selected: data.nodes[0].id }), []);
 
 same("the theme has every token", Object.keys(theme()).sort(), [...THEME_TOKENS].sort());
 same("a host's colour wins", theme({ accent: "#ff0000" }).accent, "#ff0000");
 
-// layout: one spot a note, all on the shell of radius R, none on top of another
-const spots = layout(data.nodes, 18);
-same("one spot a note", spots.length, data.nodes.length);
-ok(spots.every(p => Math.abs(Math.hypot(p.x, p.y, p.z) - 18) < 1e-9), "every spot is on the shell");
-ok(spots.every(p => p.size >= 0.5 && Number.isFinite(p.size)), "every size is a number, 0.5 or more");
-let nearest = Infinity;
-for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) nearest = Math.min(nearest, Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y, spots[i].z - spots[j].z));
-ok(nearest > 1, `no two spots share a place (nearest pair ${nearest.toFixed(2)} apart)`);
-same("one note sits on the equator, not NaN", layout([{ inlinks: 0, outlinks: 0 }], 18)[0].y, 0);
-same("no notes, no spots", layout([]), []);
 
 // the benchmark's triangle count is three.js's own count, and matches what phase 0 measured (226,600 / 906,400 / 2,039,400)
 for (const [name, d] of Object.entries(DETAIL)) {

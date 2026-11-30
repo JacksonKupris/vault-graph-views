@@ -10,7 +10,6 @@ Two hosts load the same build:
 
 | `view` | Name | What it draws | `inputs` it needs | Asks the host for (`onAction`) |
 |---|---|---|---|---|
-| `bodies` | Notes | Every note as a sphere, coloured by topic. | none | nothing |
 | `cas9` | Cas9 | The Cas9 crystal structure on a DNA strand where every note of the vault's own writing is a base pair. With a Guide scan's result, the matches are gold and the enzyme sits on one and steps to the others. | `scan` (optional) | `guide-scan`: open Guide scan |
 | `genome` | Genome fold | The journals as one folded strand: a bead a day, the notes each day names among them, loops between days that name the same notes. | `fold` | `graph`: open the graph |
 | `cones` | Light cones | Time is the vertical axis. Pick a note: what it rested on lights up below it, what it could have touched above it. | (the selection) | `graph`: open the graph |
@@ -46,7 +45,7 @@ views.dispose();                    // takes the canvas and the frame out and fr
 
 | Input | What it is |
 |---|---|
-| `view` | One of the ids above. Default `bodies`. |
+| `view` | One of the ids above. Default `city`. |
 | `data` | The graph data the plugin's analysis writes (`nodes`, `links`, `clusters`, `wanted`, and `strand` for Genome fold). `src/contract.js` lists the fields the views read (`DATA_SHAPE`). |
 | `inputs` | What one view needs beyond the data: `fold` (the plugin's fold of the journals, `FOLD_SHAPE`), `scan` (a Guide scan's result, `SCAN_SHAPE`), `selected` (the note the host has selected). |
 | `onOpen(noteId)` | Called when a person clicks or taps a note, a day or a site. The host opens its one detail panel. Required. |
@@ -68,7 +67,7 @@ The plugin owns the data shape. `fixtures/sample-graph.json` is a copy of the pl
 | `src/stage.js` | The one stage every scene draws on: renderer, camera, lights, fog, sizing, teardown. A scene never makes its own renderer. |
 | `src/orbit.js`, `src/pick.js` | Turning and zooming by mouse or finger; what is under a point. |
 | `src/frame.js`, `src/insights.js`, `src/text.js`, `src/notes.js` (with `activityOf` and `staleOf`) | The stat line, legend, Insights card, controls, labels and tooltip over the canvas; what each maths view says about the notes; wording helpers; which notes are the vault's own writing. |
-| `src/scenes/` | One file a view: `bodies.js`, `cas9.js`, `genome.js`, `cones.js`, `loadpaths.js` (its maths is `src/truss.js`), `slime.js` (its maths is `src/physarum.js`), `radar.js` and `clock.js` (flat views), `foodweb.js` (levels come from the host: `inputs.web`), `cyberpunk.js` (it builds the city for two looks, its own and `city.js`; its districts and grid helpers are `src/districts.js`), `modes.js` (its maths is `src/modes.js`; `src/network.js` is the link network both share), `atom.js`, `station.js` and `reactor.js` (built models; their shared parts are `src/models/parts.js`, their empty state `few.js`). |
+| `src/scenes/` | One file a view: `cas9.js`, `genome.js`, `cones.js`, `loadpaths.js` (its maths is `src/truss.js`), `slime.js` (its maths is `src/physarum.js`), `radar.js` and `clock.js` (flat views), `foodweb.js` (levels come from the host: `inputs.web`), `cyberpunk.js` (it builds the city for two looks, its own and `city.js`; its districts and grid helpers are `src/districts.js`), `modes.js` (its maths is `src/modes.js`; `src/network.js` is the link network both share), `atom.js`, `station.js` and `reactor.js` (built models; their shared parts are `src/models/parts.js`, their empty state `few.js`). |
 | `src/models/` | `cas9.js` (the Cas9 model's numbers and where each note sits) and `cas9-model.js` (the packed atoms, written by `scripts/cas9_model.cjs`). |
 | `src/bench.js`, `bench/bench.js` | The phone benchmark and its page. |
 | `dev/dev.js` | The dev page's host code. |

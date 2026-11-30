@@ -22,7 +22,6 @@ const BREAKS = [
   { what: "the host is not told the view was tilted", file: "src/run.js", from: "if (o.onTilt) o.onTilt(orbit.tilted);", to: "", test: "test_clock.js" },
   { what: "a narrow pane gets the big dots", file: "src/frame.js", from: "el.clientWidth < NARROW ? SMALL : DOT", to: "DOT", test: "test_marks.js" },
   { what: "a crowd of marks is drawn as full rings", file: "src/frame.js", from: "crowd = items.length > CROWD", to: "crowd = false", test: "test_marks.js" },
-  { what: "a click on a note of the Notes view doesn't reach the host", file: "src/scenes/bodies.js", from: "click: k => onOpen(k.id)", to: "click: k => {}", test: "test_page.js" },
   { what: "a click on a match doesn't move Cas9 to it", file: "src/scenes/cas9.js", from: `if (L.hits.get(k.id) === "hit") { siteId = k.id; relayout(); } else words(); onOpen(k.id);`, to: "words(); onOpen(k.id);", test: "test_cas9.js" },
   { what: "pressing a note's name on the fold opens it without selecting it", file: "src/scenes/genome.js", from: "function open(id) { selected = id; paint();", to: "function open(id) { paint();", test: "test_genome.js" },
   { what: "the genome fold's lights stop moving", file: "src/scenes/genome.js", from: "tick(t) { for (const f of lights) f.tick(t); },", to: "tick() {},", test: "test_motion.js" },
