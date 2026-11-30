@@ -3,7 +3,8 @@
 // the today strip offers the note with the longest reach, and with too few dated notes it says what it needs.
 //   node tests/test_cones.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { causalGraph, reach, conesLayout } from "../src/scenes/cones.js";
+import { clip } from "../src/text.js";
+import { causalGraph, reach, conesLayout, flatLayout, coneRadius, periodsOf, timeScale } from "../src/scenes/cones.js";
 
 const NAME = "cones", { ok, same, done } = checks(NAME);
 
@@ -24,6 +25,38 @@ same("a link written twice counts once", G.newer.get("a").filter(x => x === "b")
 const lay = conesLayout(nodes, G);
 ok(lay.pos.get("a")[1] < lay.pos.get("b")[1] && lay.pos.get("b")[1] < lay.pos.get("c")[1] && lay.pos.get("c")[1] < lay.pos.get("g")[1], "an older note sits lower");
 same("notes of one day sit at one height", lay.pos.get("b")[1], lay.pos.get("d")[1]);
+
+// a picked note: it takes the axis, what it rested on and could have touched sit inside its cones, everything else outside
+const wide = (p) => Math.hypot(p[0], p[2]);
+const F = conesLayout(nodes, G, "b"), mine = F.pos.get("b");
+same("the picked note stands on the axis", [mine[0], mine[2]], [0, 0]);
+same("heights never change with a pick: time is time", [...F.pos].map(([id, p]) => p[1] === lay.pos.get(id)[1]).every(Boolean), true);
+for (const id of ["a", "c", "g"]) ok(wide(F.pos.get(id)) < coneRadius(F.pos.get(id)[1] - mine[1]), `${id} is in b's cones, so it sits inside`);
+for (const id of ["d", "e"]) ok(wide(F.pos.get(id)) > coneRadius(F.pos.get(id)[1] - mine[1]) + 0.5, `${id} is unrelated to b, so it sits outside`);
+ok(coneRadius(0) > 0 && coneRadius(10) > coneRadius(2) && coneRadius(-10) === coneRadius(10), "a cone widens the same both ways");
+
+// flat: a timeline, left to right (top to bottom on a tall pane), a lane per topic
+const mixed = nodes.map((n, i) => ({ ...n, cluster: i % 2 })), MG = causalGraph(mixed, links);
+const flat = flatLayout(mixed, MG, false), tall = flatLayout(mixed, MG, true);
+same("flat has no height", [...flat.pos.values()].every(p => p[1] === 0), true);
+ok(flat.pos.get("a")[0] < flat.pos.get("b")[0] && flat.pos.get("b")[0] < flat.pos.get("g")[0], "an older note sits further left");
+same("notes of one day line up", flat.pos.get("b")[0], flat.pos.get("d")[0]);
+same("one lane for each topic with dated notes", flat.lanes.map(l => l.cluster), [0, 1]);
+ok(Math.max(flat.pos.get("a")[2], flat.pos.get("c")[2], flat.pos.get("e")[2], flat.pos.get("g")[2]) < Math.min(flat.pos.get("b")[2], flat.pos.get("d")[2]), "and a topic keeps to its lane");
+ok(tall.pos.get("a")[2] < tall.pos.get("g")[2] && tall.pos.get("a")[0] < tall.pos.get("b")[0], "on a tall pane time runs down and the lanes sit side by side");
+
+// the periods that give height a scale: whole months here, never more than a dozen
+const P = periodsOf(Date.parse("2026-01-10") / 864e5, Date.parse("2026-04-02") / 864e5);
+same("a floor at each month's start inside the span", P.map(p => p.text), ["Feb 2026", "Mar 2026", "Apr 2026"]);
+const long = periodsOf(Date.parse("2019-01-01") / 864e5, Date.parse("2026-01-01") / 864e5);
+ok(long.length >= 2 && long.length <= 12, `a long span uses longer periods (${long.length})`);
+
+// time keeps its order, and a busy stretch gets more room than its share of the calendar
+const busy = causalGraph(["2020-01-01", "2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"].map((d, i) => N("t" + i, d)), []), at = timeScale(busy), D = d => Date.parse(d) / 864e5;
+same("the first day is at 0 and the last at 1", [at(D("2020-01-01")), at(D("2026-01-05"))], [0, 1]);
+const steps = ["2020-01-01", "2023-01-01", "2026-01-01", "2026-01-02", "2026-01-05"].map(d => at(D(d)));
+ok(steps.every((v, i) => !i || v > steps[i - 1]), "later is always higher");
+ok(at(D("2026-01-05")) - at(D("2026-01-01")) > 0.4, `five busy days are readable beside six quiet years (${(1 - at(D("2026-01-01"))).toFixed(2)} of the height)`);
 
 const page = await openDev();
 if (!page) { done(); skip(NAME); }
@@ -52,6 +85,51 @@ try {
     ok((await Promise.all(c.past.map(day))).every(d => d < mine) && (await Promise.all(c.future.map(day))).every(d => d > mine), "everything in the past is older and everything in the future newer");
     await page.shot("cones-selected");
   }
+  // the picture follows the pick: the notes travel to their places and the buttons offer the next step
+  const settled = () => page.waitFor(`${A}.settled()`, 4000);
+  if (note) {
+    ok(await settled(), "the notes finish travelling");
+    const where = await ev(`(() => { const id = ${JSON.stringify(note.id)}, c = ${A}.cones(id), p = ${A}.pos(), me = p[id], R = ${A}.coneRadius;
+      const inside = i => Math.hypot(p[i][0], p[i][2]) < R(p[i][1] - me[1]);
+      const mine = new Set([...c.past, ...c.future]);
+      return { axis: Math.hypot(me[0], me[2]), in: [...mine].every(inside), out: ${A}.notes().filter(i => i !== id && !mine.has(i)).every(i => !inside(i)) }; })()`);
+    same("the picked note takes the axis, its cones hold what it connects to and nothing else", [where.axis < 0.01, where.in, where.out], [true, true, true]);
+    // a note with the longest reach has links to light for certain (the one clicked may be linked to nothing earlier or later)
+    await ev(`${V}.today().run()`); await settled();
+    ok(await ev(`${A}.lit() >= ${A}.cones(${A}.selected()).future.size && ${A}.curves() >= Math.min(${A}.lit(), 140)`), "its cones' links are drawn bright");
+    // a cone is drawn only on a side that holds something: an empty one would claim a past that isn't there
+    const sides = () => ev(`(() => { const c = ${A}.cones(${A}.selected()); return [${A}.walls(), (c.past.size ? 1 : 0) + (c.future.size ? 1 : 0)]; })()`);
+    const lone = await ev(`${A}.notes().find(i => { const c = ${A}.cones(i); return !c.past.size || !c.future.size; })`);
+    ok(!!lone, "the sample has a note with an empty side");
+    await ev(`${V}.update({ selected: ${JSON.stringify(lone)} })`); await settled();
+    const [drawn, full] = await sides(); same("only the sides that hold notes get a cone", drawn, full);
+    // standing, the whole column is on the page and above the buttons
+    await ev(`${V}.update({ selected: null })`); await settled(); await page.drawn();
+    const edge = await ev(`(() => { const R = 18 * 1.05, top = document.querySelector(".vgv-controls").getBoundingClientRect().top, ys = [];
+      for (let k = 0; k < 24; k++) for (const y of [-14.4, 14.4]) ys.push(${V}.pageAt([Math.cos(k / 24 * 2 * Math.PI) * R, y, Math.sin(k / 24 * 2 * Math.PI) * R]).y);
+      return { low: Math.max(...ys), high: Math.min(...ys), top, tall: document.querySelector("canvas").getBoundingClientRect().height }; })()`);
+    ok(edge.low <= edge.top + 12 && edge.high >= 40, `the floors sit between the key and the buttons (${Math.round(edge.high)} to ${Math.round(edge.low)}, buttons at ${Math.round(edge.top)})`);
+    ok((edge.low - edge.high) / edge.tall > 0.55, `and still fill the pane (${((edge.low - edge.high) / edge.tall).toFixed(2)} of its height)`);
+    await ev(`${V}.today().run()`); await settled();
+    ok(await page.press(`Show every note`), "a button clears the pick");
+    same("which it does", [await ev(`${A}.selected()`), await ev(`${A}.lit()`)], [null, 0]);
+  }
+  await ev(`${V}.update({ selected: null })`); await settled();
+  ok((await ev(`[...document.querySelectorAll(".vgv-labels *")].map(n => n.textContent).join("|")`)).match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 20\d\d|20\d\d/), "height carries a scale of dates");
+  ok((await text(".vgv-legend")).includes("rested on") && (await text(".vgv-legend")).includes("could have touched"), "the legend says what blue and amber mean");
+
+  // flat: the timeline
+  await ev(`${V}.tilt(false)`); ok(await settled(), "laying it flat moves the notes");
+  const flatNow = await ev(`(() => { const p = ${A}.pos(), day = ${A}.graph().day, ids = ${A}.notes().slice().sort((a, b) => day.get(a) - day.get(b));
+    return { y: ids.every(i => Math.abs(p[i][1]) < 0.01), order: ids.every((i, k) => !k || p[i][0] >= p[ids[k - 1]][0] - 0.01) }; })()`);
+  same("flat, it is a timeline from left to right", [flatNow.y, flatNow.order], [true, true]);
+  await page.shot("cones-flat");
+  const fnote = await page.find("note");
+  ok(!!fnote, "a note of the timeline can be pressed");
+  if (fnote) { await page.click(fnote); same("and picks it", await ev(`${A}.selected()`), fnote.id); await page.shot("cones-flat-picked"); }
+  await ev(`${V}.tilt(true)`); await settled();
+  ok(await ev(`${A}.notes().some(i => Math.abs(${A}.pos()[i][1]) > 3)`), "and height comes back in 3D");
+
   await ev(`${V}.update({ selected: null }); window.__opened = null`);
   same("the host can clear the selection", await ev(`${A}.selected()`), null);
   await ev(`${V}.update({ selected: ${JSON.stringify(ids[2])} })`);
@@ -83,5 +161,26 @@ try {
   ok(false, "the test itself failed: " + e.message);
 } finally {
   await page.close();
+}
+// a phone: the timeline runs down the pane and every topic's lane keeps its name
+const phone = await openDev({ mobile: true });
+try {
+  await phone.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+  await phone.mount("cones"); await phone.ev("window.__views.tilt(false)"); await phone.waitFor("window.__views.api.settled()", 4000); await phone.drawn();
+  // a lane's name exactly as written on a tall pane, so a note called after its topic isn't counted
+  const written = (await phone.ev("window.__DATA.clusters.map(c => c.name)")).map(n => clip(n, 12));
+  const count = () => phone.ev(`(() => { const names = ${JSON.stringify(written)}, seen = [...document.querySelectorAll(".vgv-labels *")].filter(n => n.offsetParent && !n.children.length).map(n => n.textContent);
+    const used = new Set(window.__views.api.notes().map(id => window.__DATA.nodes.find(n => n.id === id).cluster || 0));
+    return [seen.filter(t => names.includes(t)).length, used.size]; })()`);
+  const lanes = await count();
+  same("every lane is named at 360 px", lanes[0], lanes[1]);
+  // and still with a note picked, whose own name comes first in a clash
+  await phone.ev("window.__views.today().run()"); await phone.waitFor("window.__views.api.settled()", 4000); await phone.drawn();
+  const picked = await count();
+  same("every lane keeps its name with a note picked", picked[0], picked[1]);
+} catch (e) {
+  ok(false, "the phone check itself failed: " + e.message);
+} finally {
+  await phone.close();
 }
 done();

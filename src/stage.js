@@ -91,7 +91,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     // the fog stands back with it, or the scene would fade into it
     // long: seen from far off through a narrow lens (the same size on screen, next to no perspective)
     orbit(yaw, pitch, far, pan, long = false) {
-      const back = reach ? reach(camera.aspect) : fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
+      const back = (reach && reach(camera.aspect)) || fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
       const fov = long ? LONG : WIDE, away = dist * (Math.tan((WIDE * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)), extra = away - dist;
       const end = Math.max(400, away * 3);
       if (camera.fov !== fov || camera.far !== end) { camera.fov = fov; camera.far = end; camera.updateProjectionMatrix(); }
