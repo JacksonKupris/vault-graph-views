@@ -31,6 +31,7 @@ export function makeFrame(el, t) {
   const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
   cardEl.className = "vgv-insights";
   const chipEl = make("div", { position: "absolute", top: "34px", left: "0", right: "0", display: "none", justifyContent: "center" });
+  chipEl.className = "vgv-chip";
   const labelsEl = make("div", { position: "absolute", inset: "0" });
   labelsEl.className = "vgv-labels";
   // the rings have their own layer: labels() rebuilds labelsEl, and rings kept in it were thrown away with the old labels

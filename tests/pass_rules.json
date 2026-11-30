@@ -1,0 +1,101 @@
+{
+ "desktop": {
+  "bodies": [
+   "marks"
+  ],
+  "cas9": [
+   "fill",
+   "marks"
+  ],
+  "cones": [
+   "fill",
+   "marks"
+  ],
+  "loadpaths": [
+   "fill"
+  ],
+  "modes": [
+   "fill"
+  ],
+  "slime": [
+   "fill",
+   "marks"
+  ],
+  "cyberpunk": [
+   "fill",
+   "marks"
+  ],
+  "radar": [
+   "fill"
+  ],
+  "clock": [
+   "fill"
+  ],
+  "foodweb": [
+   "fill",
+   "marks"
+  ],
+  "subway": [
+   "fill",
+   "marks"
+  ],
+  "city": [
+   "fill",
+   "marks"
+  ],
+  "atom": [
+   "fill"
+  ],
+  "station": [
+   "fill"
+  ],
+  "reactor": [
+   "fill",
+   "marks"
+  ]
+ },
+ "phone": {
+  "bodies": [
+   "marks"
+  ],
+  "cas9": [
+   "marks"
+  ],
+  "cones": [
+   "marks"
+  ],
+  "loadpaths": [
+   "fill"
+  ],
+  "slime": [
+   "fill",
+   "marks"
+  ],
+  "cyberpunk": [
+   "marks"
+  ],
+  "clock": [
+   "fill"
+  ],
+  "foodweb": [
+   "marks"
+  ],
+  "subway": [
+   "fill",
+   "marks"
+  ],
+  "city": [
+   "marks"
+  ],
+  "atom": [
+   "fill",
+   "frame"
+  ],
+  "station": [
+   "fill"
+  ],
+  "reactor": [
+   "marks"
+  ]
+ }
+}

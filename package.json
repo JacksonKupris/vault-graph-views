@@ -24,6 +24,7 @@
     "build": "node build.js",
     "prepare": "node build.js",
     "dev": "node build.js serve",
+    "look3d": "node scripts/look3d.js",
     "bench": "node build.js serve",
     "test": "node tests/run.js",
     "can-fail": "node tests/can_fail.js",
