@@ -5,7 +5,7 @@
 //   inputs    what that view needs beyond the data, and the host's selection (contract.js, checkInputs)
 //   onOpen    (noteId) => void: the host's one detail panel, so every body opens the same detail
 //   onAction  (name) => void: a view asking the host for something it doesn't own (VIEWS lists each view's actions)
-//   onTilt    (on) => void: optional; the person pressed a flat view's own Tilt or Flat button
+//   onTilt    (on) => void: optional; the person pressed a view's own Tilt or Flat button
 //   theme     { bg, fg, muted, accent, palette } from the host
 //   motion    true to animate (lights on the models, a slow turn while the pointer is away); off by default, and always off when the person prefers reduced motion
 import { check, checkInputs, theme as withTheme } from "./contract.js";

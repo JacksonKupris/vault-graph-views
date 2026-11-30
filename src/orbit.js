@@ -2,16 +2,17 @@
 // didn't move is a click. The scene says where it opens (yaw, pitch, dist) and how far the zoom goes (min, max).
 // minPitch (default 0.3 rad, about 17 degrees) keeps the camera above the scene: dragged edge-on, a layered scene collapses to a line.
 // A scene that is a model to turn in the hand (the Cas9 model) sets it to -1.4.
-// A flat scene (a map laid on the ground) sets pan and opens looking straight down (maxPitch 1.5): a drag slides it, and a
-// two-finger pinch still zooms. tilt() lifts the same scene into 3D, where a drag turns it like any other model, and back
-// to flat with the compass upright, so every flat view has a 3D view too.
+// Every scene is flat or in 3D, and tilt() goes between them. Flat looks straight down with the compass upright: a drag
+// slides it and a two-finger pinch still zooms. In 3D a drag turns it. A scene opens in 3D; a flat scene (a map laid on the
+// ground) sets pan, opens flat at its own pitch (maxPitch 1.5) and is lifted to TILTED.
 //   onChange()      the view moved: draw again
 //   onClick(x, y)   client coordinates of a press that wasn't a drag
 //   onHover(x, y)   a mouse moving with no button down
 export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, max = 110, minPitch = 0.3, maxPitch = 1.4, pan = false, onChange, onClick, onHover }) {
   const cv = stage.canvas, s = { yaw, pitch, dist, x: 0, z: 0 }, down = new Map();
-  const flatPitch = pitch, flatYaw = yaw, TILTED = 0.75;
-  let lifted = false;   // a flat scene in 3D: said, not read off the pitch, so a drag can't turn it into a sliding one half way
+  const DOWN = 1.55, TILTED = 0.75;   // DOWN: as near straight down as keeps the compass steady
+  const flat = pan ? { pitch, yaw } : { pitch: DOWN, yaw: 0 };
+  let lifted = !pan;   // in 3D: said, not read off the pitch, so a drag can't turn it into a sliding one half way
   let moved = false, start = null, gap = 0;
   cv.style.touchAction = "none";
   const clamp = d => Math.max(min, Math.min(max, d)), level = p => Math.max(minPitch, Math.min(maxPitch, p)), reach = v => Math.max(-0.7, Math.min(0.7, v));
@@ -37,7 +38,7 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       if (down.size === 2) { const g = spread(); if (gap > 0 && g > 0) { s.dist = clamp((s.dist * gap) / g); onChange(); } gap = g; return; }
       if (!moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 4) moved = true;
       if (!moved) return;
-      if (pan && !lifted) slide(dx, dy);
+      if (!lifted) slide(dx, dy);
       else { s.yaw -= dx * 0.008; s.pitch = level(s.pitch + dy * 0.008); }
       onChange();
     },
@@ -52,11 +53,18 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
   return {
     get yaw() { return s.yaw; }, get pitch() { return s.pitch; }, get dist() { return s.dist; },
     get x() { return s.x; }, get z() { return s.z; },
-    set(next) { Object.assign(s, next); s.dist = clamp(s.dist); s.pitch = level(s.pitch); s.x = reach(s.x); s.z = reach(s.z); onChange(); },
-    // flat (looking down, as opened) or tilted into 3D; the scene decides what a tilt lifts (a column for a count, a hill for a heat)
+    set(next) { Object.assign(s, next); s.dist = clamp(s.dist); s.pitch = lifted ? level(s.pitch) : flat.pitch; s.x = reach(s.x); s.z = reach(s.z); onChange(); },
+    // flat (looking down) or in 3D; the scene decides what 3D lifts (a column for a count, a hill for a heat)
     get tilted() { return lifted; },
-    tilt(on = !lifted) { lifted = !!on; if (lifted) s.pitch = level(TILTED); else { s.pitch = level(flatPitch); s.yaw = flatYaw; } onChange(); return lifted; },
-    apply() { stage.orbit(s.yaw, s.pitch, s.dist, s); },
+    tilt(on = !lifted) {
+      lifted = !!on;
+      if (!lifted) Object.assign(s, flat);
+      else if (pan) s.pitch = level(TILTED);
+      else Object.assign(s, { yaw, pitch, x: 0, z: 0 });   // 3D as it opened
+      onChange(); return lifted;
+    },
+    // a pan scene's flat picture keeps its own lens; any other is flattened through a long one, so height barely shows
+    apply() { stage.orbit(s.yaw, s.pitch, s.dist, s, !pan && !lifted); },
     dispose() { for (const [name, fn] of Object.entries(on)) cv.removeEventListener(name, fn); },
   };
 }
