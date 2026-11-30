@@ -12,7 +12,7 @@ import { build } from "../build.js";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BREAKS = [
   { what: "every model opens far too small", file: "src/stage.js", from: "(2.4 * r) / homeDist", to: "(9 * r) / homeDist", test: "test_pass_rules.js" },
-  { what: "the legend sits on top of the stat line", file: "src/frame.js", from: `left: "12px", top: "34px", right: "12px"`, to: `left: "12px", top: "12px", right: "12px"`, test: "test_pass_rules.js" },
+  { what: "the legend sits on top of the stat line", file: "src/frame.js", from: `display: "flex", flexWrap: "wrap", gap: "2px 12px"`, to: `marginTop: "-30px", display: "flex", flexWrap: "wrap", gap: "2px 12px"`, test: "test_pass_rules.js" },
   { what: "Radar's columns grow without limit and tower over the screen", file: "src/scenes/radar.js", from: "h: rise(n.tasks),", to: "h: 0.6 + 0.9 * n.tasks,", test: "test_radar.js" },
   { what: "the Heat clock's dials say they fit whatever shape the pane takes", file: "src/scenes/clock.js", from: "fits: aspect => (aspect < 1) === vertical,", to: "fits: () => true,", test: "test_clock.js" },
   { what: "a flat view in 3D slides under a drag instead of turning", file: "src/orbit.js", from: "if (!lifted) slide(dx, dy);", to: "if (pan) slide(dx, dy);", test: "test_radar.js" },
