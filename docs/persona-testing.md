@@ -10,6 +10,11 @@ Made-up users look at and drive every view, flat (2D) and in 3D, and say what ke
 | `graph-handler` | Can I turn, zoom, pick, return and switch 2D/3D without fighting it? |
 | `graph-2d-reader` | Does the flat picture work as a map in its own right? |
 | `graph-finder` | Can I find the note I know I have, and does the view help? |
+| `graph-detail-inspector` | Does it hold up close: edges, type, colour, every state? |
+| `graph-motion` | Does it arrive, answer and move like a finished thing? |
+| `graph-buyer` | Would I pay for it, and which views would I cut? |
+
+What "done" means is [finished-bar.md](finished-bar.md); read it before judging looks.
 
 ## Set up (once per run, before the personas start)
 ```
@@ -50,7 +55,7 @@ It draws without a graphics card: frame times mean nothing, and the final look, 
 `tests/pass_rules.json` (rules not met per view) and the plain list: no shadows or contact shading, plain materials, glow washing to white, flat attention circles, hairball links, names colliding or ignoring depth, loose framing, stiff handling (drag and zoom only), controls covering each other, two drawing engines. Confirm these in one line per view at most. Your value is what is **not** on this list, and a precise, buildable answer to what is.
 
 ## Score each view, 1 to 5 (3 = acceptable in a side project, 5 = would pass in a paid product)
-Only the rows that are yours: framing · depth you can feel · light and material · names · marks · links · controls and legend · handling · readable from a still · height means something.
+Only the rows that are yours: framing · depth you can feel · light and material · names · marks · links · controls and legend · handling · readable from a still · height means something · and the rows each polish persona names.
 
 ## Report (the agent's final message; change no repository files)
 1. Could I do my job: done / with trouble / blocked.
