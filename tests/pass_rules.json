@@ -1,8 +1,5 @@
 {
  "desktop": {
-  "bodies": [
-   "marks"
-  ],
   "cas9": [
    "fill",
    "marks"
@@ -55,9 +52,6 @@
   ]
  },
  "phone": {
-  "bodies": [
-   "marks"
-  ],
   "cas9": [
    "marks"
   ],

@@ -1,4 +1,4 @@
-// The dev page: what a host does, in the least code. /dev.html?view=bodies|cas9|genome|cones|loadpaths|modes|slime&guide=text
+// The dev page: what a host does, in the least code. /dev.html?view=city|cas9|genome|cones|loadpaths|modes|slime&guide=text
 // window.__DATA is the sample graph and window.__FOLD the sample fold, window.__WEB the sample Food web, window.__SUBWAY the sample Subway map (build.js puts them in the page).
 // For the tests: window.__views (the mounted view), __opened, __actions, __tilts, __error, and __mount(view, inputs, data) to mount again.
 (() => {
@@ -39,7 +39,7 @@
     return window.__views;
   };
   // one picker, not a button per view: a column of buttons grew over the view's own buttons as views were added
-  const pick = document.createElement("select"), first = q.get("view") || "bodies";
+  const pick = document.createElement("select"), first = q.get("view") || "city";
   pick.title = "The view shown";
   for (const v of V.VIEWS) { const o = document.createElement("option"); o.value = v.id; o.textContent = v.name; o.title = v.hint; pick.appendChild(o); }
   pick.value = first;

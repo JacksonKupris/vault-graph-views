@@ -10,7 +10,7 @@ const { ev } = page, V = "window.__views";
 const rings = () => ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none" && e.style.border).length`);
 const legend = () => ev(`[...document.querySelectorAll(".vgv-mark")].map(e => e.textContent)`);
 try {
-  for (const view of ["slime", "loadpaths", "modes", "cones", "bodies"]) {
+  for (const view of ["slime", "loadpaths", "modes", "cones"]) {
     if (await page.mount(view) !== null) { ok(false, `${view} mounts`); continue; }
     await page.drawn();
     const ids = [...new Set((await page.grid(16)).filter(p => p.key && p.key.kind === "note").map(p => p.key.id))], pick = ids.length >= 2 ? ids.slice(0, 2) : null;

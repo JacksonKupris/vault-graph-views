@@ -1,6 +1,6 @@
 // What a host imports. README.md has the table.
 //   mountViews(el, { view, data, inputs, onOpen, onAction, onTilt, theme, motion }) -> { view, resize, update, mark, tilt, fits, turn, keyAt, noteAt, pageAt, stat, today, snapshot, extent, cost, api, dispose }
-//   view      one of VIEWS' ids (default "bodies")
+//   view      one of VIEWS' ids (default "city")
 //   data      the graph data (contract.js)
 //   inputs    what that view needs beyond the data, and the host's selection (contract.js, checkInputs)
 //   onOpen    (noteId) => void: the host's one detail panel, so every body opens the same detail
@@ -10,7 +10,6 @@
 //   motion    true to animate (lights on the models, a slow turn while the pointer is away); off by default, and always off when the person prefers reduced motion
 import { check, checkInputs, theme as withTheme } from "./contract.js";
 import { runScene } from "./run.js";
-import { bodies } from "./scenes/bodies.js";
 import { cas9 } from "./scenes/cas9.js";
 import { genome } from "./scenes/genome.js";
 import { cones } from "./scenes/cones.js";
@@ -27,10 +26,10 @@ import { atom } from "./scenes/atom.js";
 import { station } from "./scenes/station.js";
 import { reactor } from "./scenes/reactor.js";
 
-const SCENES = { bodies, cas9, genome, cones, loadpaths, modes, slime, cyberpunk, radar, clock, foodweb, subway, city, atom, station, reactor };
+const SCENES = { cas9, genome, cones, loadpaths, modes, slime, cyberpunk, radar, clock, foodweb, subway, city, atom, station, reactor };
 export const VIEWS = Object.values(SCENES).map(s => ({ id: s.id, name: s.name, hint: s.hint, actions: s.actions || [], under: (s.home.minPitch || 0) < 0 }));
 
-export function mountViews(el, { view = "bodies", data, inputs, onOpen, onAction, onTilt, theme, motion = false } = {}) {
+export function mountViews(el, { view = "city", data, inputs, onOpen, onAction, onTilt, theme, motion = false } = {}) {
   const def = SCENES[view];
   if (!def) throw new Error(`vault-graph-views: no view "${view}" (there is ${Object.keys(SCENES).join(", ")})`);
   const problems = check(data);
