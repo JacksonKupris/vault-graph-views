@@ -123,7 +123,7 @@ export const city = {
     // a look with a bloom but no sky still needs a dark backdrop, or tone mapping lifts the background to grey
     if (!glow && look.stage.glow) stage.sky({ top: "#04060c", haze: "#0e121c" });
     if (glow) {
-      stage.sky({ top: mix(theme.bg, glow, darkTheme ? 0 : 0.3), haze: mix(theme.bg, glow, darkTheme ? 0.035 : 0.1), stars: night && darkTheme ? 160 : 0 });
+      stage.sky({ top: mix(theme.bg, glow, darkTheme ? 0 : 0.3), haze: mix(theme.bg, glow, darkTheme ? 0.025 : 0.1), stars: night && darkTheme ? 160 : 0 });
       ground = add(new Mesh(new CircleGeometry(Math.max(L.bounds.x[1] - L.bounds.x[0], L.cell * 3) * 4, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: mix(look.ground, theme.bg, darkTheme ? 0.94 : 0.45) })));
       ground.position.set((L.bounds.x[0] + L.bounds.x[1]) / 2, -0.16, L.front); ground.userData.backdrop = true;
     }
