@@ -1,42 +1,24 @@
 {
  "desktop": {
   "cas9": [
-   "fill",
    "marks"
   ],
   "cones": [
    "marks"
   ],
-  "loadpaths": [
-   "fill"
-  ],
-  "modes": [
-   "fill"
-  ],
   "slime": [
-   "fill",
    "marks"
   ],
   "foodweb": [
-   "fill",
    "marks"
   ],
   "subway": [
-   "fill",
    "marks"
   ],
   "city": [
-   "fill",
    "marks"
   ],
-  "atom": [
-   "fill"
-  ],
-  "station": [
-   "fill"
-  ],
   "reactor": [
-   "fill",
    "marks"
   ]
  },
@@ -47,31 +29,17 @@
   "cones": [
    "marks"
   ],
-  "loadpaths": [
-   "fill"
-  ],
   "slime": [
-   "fill",
    "marks"
-  ],
-  "clock": [
-   "fill"
   ],
   "foodweb": [
    "marks"
   ],
   "subway": [
-   "fill",
    "marks"
   ],
   "city": [
    "marks"
-  ],
-  "atom": [
-   "fill"
-  ],
-  "station": [
-   "fill"
   ],
   "reactor": [
    "marks"

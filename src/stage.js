@@ -11,7 +11,8 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-const WIDE = 50, LONG = 14;   // the camera's angle of view, in degrees
+const WIDE = 50, LONG = 9;
+const NEAR = 1.12;   // how much wider than the bulk the whole model may be and still be framed entire   // the camera's angle of view, in degrees
 // A topic's colour says which topic it is, so tone mapping leaves everything up to 0.76 exactly as it was lit and eases only
 // the brighter rest towards white (the shoulder of three's neutral curve, without the part that darkens every colour).
 ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace("vec3 CustomToneMapping( vec3 color ) { return color; }",
@@ -57,9 +58,10 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   // Where the scene really is: its centre and a radius that holds the bulk of what is drawn, so a layout of any scale (a few
   // units or a few thousand) is framed the same way. The centre is the middle of each axis's 2nd to 98th percentile range and the radius reaches the 98th
   // percentile of their distance from it, so a few far outliers (one stray note) do not shrink the rest to a speck.
-  // fit(homeDist) is called when the scene is built or changes; orbit() then looks at the centre and stands back in
-  // proportion to the radius. changed() says whether what the scene holds is not what fit() last measured.
-  let reach = null; const centre = new Vector3(), tmp = new Vector3(), box = new Box3(), at = new Vector3(), mat = new Matrix4(), corner = new Vector3(); let fitK = 1, seen = "";
+  // fit(view) is called when the scene is built, changes or its pane does: it finds how far back the opening view stands, and
+  // where on the canvas it is centred, so the model fills the room the controls leave. orbit() then looks at the centre from
+  // that distance, in proportion. changed() says whether what the scene holds is not what fit() last measured.
+  const centre = new Vector3(), tmp = new Vector3(), box = new Box3(), at = new Vector3(), mat = new Matrix4(), corner = new Vector3(); let fitK = 1, seen = "", shift = [0, 0];
   // a backdrop (the sky, the ground under a city: userData.backdrop) is not what the scene holds: it is never framed or measured
   const holds = () => { let n = 0; scene.traverse(o => { if ((o.isMesh || o.isLine || o.isPoints) && !o.userData.backdrop) n += 1 + (o.isInstancedMesh ? o.count : 0) + (o.geometry && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0); }); return n; };
   // whole: a scene where nothing is a stray (every Subway line is read) is framed to hold all of it
@@ -76,17 +78,45 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     });
     return pts.filter(p => Number.isFinite(p.x + p.y + p.z));
   }
-  // wanted(aspect): a scene that knows how far back the opening view stands to fill a pane of that shape (the Heat clock's
-  // flat dials); without it, the distance comes from a ball around what is drawn
-  function fit(homeDist, wanted) {
-    const good = drawn();
-    seen = holds();
-    reach = wanted ? aspect => wanted(aspect) / homeDist : null;
-    if (!good.length) { centre.set(0, 0, 0); fitK = 1; return; }
+  // view: { dist (the scene's opening distance), yaw, pitch, long (the lens of the opening view), room: { top, bottom } in
+  // CSS pixels of the canvas, fill (how much of the room the model takes; a scene with names round its rim asks for less), also (points the model
+  // will reach, for one that moves: they are framed with what is drawn now), keep (points never treated as strays, such as the room names need) }.
+  // Returns the share of the room the fitted model covers, so two opening angles can be compared.
+  function fit({ dist: homeDist, yaw, pitch, long = false, room, fill = 0.92, also = [], keep = [] }) {
+    const good = drawn().concat(also.map(p => new Vector3(p[0], p[1], p[2])));
+    seen = holds(); shift = [0, 0]; fitK = 1;
+    if (!good.length) { centre.set(0, 0, 0); return 0; }
     centre.set(mid(good.map(p => p.x)), mid(good.map(p => p.y)), mid(good.map(p => p.z)));
-    const d = good.map(p => p.distanceTo(centre)).sort((p, q) => p - q), r = d[Math.min(d.length - 1, Math.floor(d.length * high))] * (whole ? 1.18 : 1.05);
-    if (!(r > 0)) { fitK = 1; return; }
-    fitK = Math.max(0.3, Math.min(30, (2.4 * r) / homeDist));   // 2.4 radii back fits a sphere in a 50 degree view
+    const W = renderer.domElement.clientWidth || 1, H = renderer.domElement.clientHeight || 1;
+    const top = room ? room.top : 0, bottom = room ? room.bottom : H, tall = Math.max(0.3 * H, bottom - top);
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+    // each point as the camera sees it: how far towards the camera, to the side and up from the centre
+    const parts = good.concat(keep.map(p => new Vector3(p[0], p[1], p[2]))).map(p => {
+      const x = p.x - centre.x, y = p.y - centre.y, z = p.z - centre.z;
+      return [x * sy * cp + y * sp + z * cy * cp, x * cy - z * sy, -x * sy * sp + y * cp - z * cy * sp];
+    });
+    const lens = long ? LONG : WIDE, half = Math.tan((lens * Math.PI) / 360), further = Math.tan((WIDE * Math.PI) / 360) / half;
+    // only a true stray may fall outside the room: when everything is barely wider than the bulk, all of it is framed
+    const span = all => {
+      const kept = all.slice(good.length), v = all.slice(0, good.length).sort((a, b) => a - b), a = v[Math.floor(v.length * low)], b = v[Math.min(v.length - 1, Math.floor(v.length * high))];
+      const [from, to] = v[v.length - 1] - v[0] <= (b - a) * NEAR ? [v[0], v[v.length - 1]] : [a, b];
+      return [Math.min(from, ...kept), Math.max(to, ...kept)];
+    };
+    // the box on the screen from that far, in the canvas's own -1 to 1; null when part of the model is behind the camera
+    const boxAt = far => {
+      const d = far * further, xs = [], ys = [];
+      for (const [near, side, up] of parts) { const depth = d - near; if (depth <= camera.near) return null; xs.push(side / (depth * half * (W / H))); ys.push(up / (depth * half)); }
+      return { x: span(xs), y: span(ys) };
+    };
+    const inside = b => !!b && b.x[1] - b.x[0] <= 2 * fill && b.y[1] - b.y[0] <= (2 * fill * tall) / H;
+    let lo = 0, hi = 1;
+    while (!inside(boxAt(hi)) && hi < 1e7) hi *= 2;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (inside(boxAt(m))) hi = m; else lo = m; }
+    const b = boxAt(hi);
+    if (!b) return 0;
+    fitK = hi / homeDist;
+    shift = [((b.x[0] + b.x[1]) / 2) * (W / 2), ((1 - (b.y[0] + b.y[1]) / 2) / 2) * H - (top + tall / 2)];
+    return ((b.x[1] - b.x[0]) / 2) * ((b.y[1] - b.y[0]) / 2) * (H / tall);
   }
   let dome = null;
   return {
@@ -102,14 +132,16 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       const [left, right] = range(xs, w), [top, bottom] = range(ys, h);
       return { left, top, right, bottom, width: w, height: h };
     },
-    // on a page taller than it is wide (a phone) the camera stands further back, so a scene fits the width too;
-    // the fog stands back with it, or the scene would fade into it
+    // the camera stands back as far as fit() found, and the fog with it, or the scene would fade into it
     // long: seen from far off through a narrow lens (the same size on screen, next to no perspective)
     orbit(yaw, pitch, far, pan, long = false) {
-      const back = (reach && reach(camera.aspect)) || fitK / Math.min(1, camera.aspect * 1.15), dist = far * back;
+      const back = fitK, dist = far * back;
       const fov = long ? LONG : WIDE, away = dist * (Math.tan((WIDE * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)), extra = away - dist;
       const end = Math.max(400, away * 3);
-      if (camera.fov !== fov || camera.far !== end) { camera.fov = fov; camera.far = end; camera.updateProjectionMatrix(); }
+      const W = renderer.domElement.clientWidth || 1, H = renderer.domElement.clientHeight || 1, v = camera.view;
+      if (camera.fov !== fov || camera.far !== end || !v || v.offsetX !== shift[0] || v.offsetY !== shift[1] || v.fullWidth !== W || v.fullHeight !== H) {
+        camera.fov = fov; camera.far = end; camera.setViewOffset(W, H, shift[0], shift[1], W, H);   // updates the projection too
+      }
       const at = pan ? (tmp.set(centre.x + pan.x * dist, centre.y, centre.z + pan.z * dist), tmp) : centre;   // a flat scene slid across the ground
       if (fog) { scene.fog.near = fog[0] * back + extra; scene.fog.far = fog[1] * back + extra; }
       camera.position.set(at.x + Math.sin(yaw) * Math.cos(pitch) * away, at.y + Math.sin(pitch) * away, at.z + Math.cos(yaw) * Math.cos(pitch) * away);

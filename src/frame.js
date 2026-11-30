@@ -134,6 +134,12 @@ export function makeFrame(el, t) {
       tipEl.style.display = text ? "block" : "none";
       if (text) { tipEl.textContent = text; css(tipEl, { left: Math.max(4, Math.min(root.clientWidth - 264, x + 14)) + "px", top: Math.max(4, y + 16) + "px" }); }
     },
+    // the room the controls leave on the canvas: under the stat line and legend, over the first line or button at the bottom
+    room(stage) {
+      const o = origin(stage), H = stage.canvas.clientHeight, first = controlsEl.firstElementChild;
+      const low = first && lastControls.at !== "centre" ? controlsEl.offsetTop + first.offsetTop - o.y : H;
+      return { top: Math.max(0, headEl.offsetTop + headEl.offsetHeight - o.y), bottom: Math.min(H, low) };
+    },
     place(stage) {
       const W = root.clientWidth, H = root.clientHeight, taken = [];
       const o = origin(stage);

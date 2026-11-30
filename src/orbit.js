@@ -12,6 +12,8 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
   const cv = stage.canvas, s = { yaw, pitch, dist, x: 0, z: 0 }, down = new Map();
   const DOWN = 1.55, TILTED = 0.75;   // DOWN: as near straight down as keeps the compass steady
   const flat = pan ? { pitch, yaw } : { pitch: DOWN, yaw: 0 };
+  const home = { pitch };
+  let turned = false;   // the person has turned or zoomed it: the opening view is no longer moved under them
   let lifted = !pan;   // in 3D: said, not read off the pitch, so a drag can't turn it into a sliding one half way
   let moved = false, start = null, gap = 0;
   cv.style.touchAction = "none";
@@ -35,9 +37,10 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       if (!p) { if (e.pointerType === "mouse" && onHover) onHover(e.clientX, e.clientY); return; }
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
-      if (down.size === 2) { const g = spread(); if (gap > 0 && g > 0) { s.dist = clamp((s.dist * gap) / g); onChange(); } gap = g; return; }
+      if (down.size === 2) { const g = spread(); if (gap > 0 && g > 0) { s.dist = clamp((s.dist * gap) / g); turned = true; onChange(); } gap = g; return; }
       if (!moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 4) moved = true;
       if (!moved) return;
+      turned = true;
       if (!lifted) slide(dx, dy);
       else { s.yaw -= dx * 0.008; s.pitch = level(s.pitch + dy * 0.008); }
       onChange();
@@ -47,12 +50,16 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       if (!moved && !down.size && onClick) onClick(e.clientX, e.clientY);
     },
     pointercancel(e) { down.delete(e.pointerId); },
-    wheel(e) { e.preventDefault(); s.dist = clamp(s.dist * (1 + Math.sign(e.deltaY) * 0.08)); onChange(); },
+    wheel(e) { e.preventDefault(); turned = true; s.dist = clamp(s.dist * (1 + Math.sign(e.deltaY) * 0.08)); onChange(); },
   };
   for (const [name, fn] of Object.entries(on)) cv.addEventListener(name, fn, { passive: name !== "wheel" });
   return {
     get yaw() { return s.yaw; }, get pitch() { return s.pitch; }, get dist() { return s.dist; },
     get x() { return s.x; }, get z() { return s.z; },
+    // the opening view of the mode it is in, which the camera is framed for
+    rest: () => (lifted ? { yaw, pitch: pan ? level(TILTED) : home.pitch, long: false } : { ...flat, long: !pan }),
+    // a pane of another shape opens at another pitch (null: the scene's own); the view moves there unless the person has turned it
+    open(next) { home.pitch = next == null ? pitch : level(next); if (!turned && lifted && !pan) s.pitch = home.pitch; },
     set(next) { Object.assign(s, next); s.dist = clamp(s.dist); s.pitch = lifted ? level(s.pitch) : flat.pitch; s.x = reach(s.x); s.z = reach(s.z); onChange(); },
     // flat (looking down) or in 3D; the scene decides what 3D lifts (a column for a count, a hill for a heat)
     get tilted() { return lifted; },
@@ -60,7 +67,7 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       lifted = !!on;
       if (!lifted) Object.assign(s, flat);
       else if (pan) s.pitch = level(TILTED);
-      else Object.assign(s, { yaw, pitch, x: 0, z: 0 });   // 3D as it opened
+      else { turned = false; Object.assign(s, { yaw, pitch: home.pitch, x: 0, z: 0 }); }   // 3D as it opened
       onChange(); return lifted;
     },
     // a pan scene's flat picture keeps its own lens; any other is flattened through a long one, so height barely shows

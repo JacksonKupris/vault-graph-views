@@ -68,7 +68,7 @@ export function contacts(rows) {
 
 export const genome = {
   id: "genome", name: "Genome fold", hint: "The journals as one folded strand",
-  home: { yaw: 0.3, pitch: 0.2, dist: 60, min: 12, max: 160 }, stage: { fog: [60, 170], ambient: 0.55, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
+  home: { yaw: 0.3, pitch: 0.2, dist: 60, min: 12, max: 160 }, stage: { fog: [60, 170], ambient: 0.55, whole: true, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
   actions: ["graph"],
   build({ stage, frame, orbit, lift, data, inputs, onOpen, onAction, theme, invalidate }) {
     const strand = data.strand, fold = inputs.fold, n = fold.n;
@@ -285,19 +285,6 @@ export const genome = {
       update(next) { if ("selected" in next) { selected = next.selected || null; shown = null; paint(); } },
       tick(t) { clock = t; for (const f of lights) f.tick(t); },
       fits: aspect => (aspect < 1) === narrow,
-      // the grid is framed to the pane; folded up, the strand and its loops are
-      reach(aspect) {
-        const half = Math.tan((25 * Math.PI) / 180);
-        if (flat) return Math.max((MAP + 5) / 2 / (half * 0.66), (MAP + 8) / 2 / (half * aspect * 0.96));
-        // the nearest the camera can stand, turned as it opens, with every day and loop inside the room left by the
-        // key above and the buttons below; it looks at the stage's centre, not the origin
-        const { yaw, pitch } = genome.home, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-        return [...G.beads, ...loops.map(L => L.mid)].reduce((far, p) => {
-          const x = p[0] - stage.centre.x, y = p[1] - stage.centre.y, z = p[2] - stage.centre.z;
-          const near = x * sy * cp + y * sp + z * cy * cp, side = x * cy - z * sy, up = -x * sy * sp + y * cp - z * cy * sp;
-          return Math.max(far, near + Math.abs(side) / (half * aspect * 0.94), near + Math.abs(up) / (half * (upright ? 0.77 : 0.76)));
-        }, 12);
-      },
       stat,
       today: () => (best ? { text: `Strongest loop: ${best.pair} name the same ${plural(best.count, "note")}, ${plural(best.apart, "day")} apart`, label: "Show them", run: () => show(best) } : null),
       api: { layout: () => G, loops: () => loops.map(L => ({ a: L.a, b: L.b, count: L.count, ids: L.ids, mid: L.mid })), drawn: () => visible.map(L => L.k).sort((a, b) => a - b), shown: () => (shown && shown.k !== undefined ? shown.k : null), pair: () => (shown ? { a: shown.a, b: shown.b, ids: shown.ids } : null), cell, selected: () => selected, notes: () => noteIds, show: k => show(loops[k]) },

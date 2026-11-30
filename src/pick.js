@@ -11,7 +11,8 @@ export function project(stage, p) {
   const depth = -v.z;
   if (depth <= cam.near) return null;
   const f = h / (2 * Math.tan((cam.fov * Math.PI) / 360));
-  return { x: w / 2 + (v.x * f) / depth, y: h / 2 - (v.y * f) / depth, depth, px: f / depth };
+  v.applyMatrix4(cam.projectionMatrix);   // the camera's own, so a re-centred picture (a view offset) is followed
+  return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, depth, px: f / depth };
 }
 
 // items: [{ at: [x, y, z], r: radius in stage units, key }]. The key of the item under (x, y): the nearest to the

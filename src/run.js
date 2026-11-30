@@ -5,7 +5,8 @@
 //   hover(key)     optional: the pointer is over one (or null)
 //   update(inputs) the host's state changed (a new scan, a selection)
 //   frame()        optional: once before every drawn frame
-//   reach(aspect)  optional: how far back the opening view stands to fill a pane of that shape (null: as usual)
+//   framing()      optional: points the model will reach as it moves, framed with what is drawn now
+//   keep()         optional: points the opening view always holds, such as the room its names need
 //   fits(aspect)   optional: false when the pane's shape now calls for another arrangement than the one built
 //   stat()         its one-line summary; today() { text, label, run } or null; api: what its test reads
 // It draws only when something changed (a turn, a click, an update), not every frame.
@@ -24,7 +25,10 @@ export function runScene(el, def, o) {
   stage.canvas.addEventListener("pointerenter", () => { hovering = true; }); stage.canvas.addEventListener("pointerleave", () => { hovering = false; });
   // a ring on each marked note the scene shows (every scene lists its notes in targets(), kind "note")
   const ring = () => frame.rings(marks.size ? scene.targets().filter(k => k.key.kind === "note" && marks.has(k.key.id)).map(k => ({ at: k.at, r: k.r, n: marks.get(k.key.id) })) : [], stage);
-  const settle = () => { if (stage.changed()) refit(); orbit.apply(); if (scene.frame) scene.frame(); frame.place(stage); ring(); };
+  // framed again when what it holds changes, or the controls take noticeably more or less of the pane (an answer that arrives later)
+  let fitted = null;
+  const crowded = () => { const r = frame.room(stage); return !fitted || Math.abs(r.top - fitted.top) > 12 || Math.abs(r.bottom - fitted.bottom) > 12; };
+  const settle = () => { if (stage.changed() || crowded()) refit(); orbit.apply(); if (scene.frame) scene.frame(); frame.place(stage); ring(); };
   const draw = () => {
     raf = 0; if (dead) return;
     if (moving) { const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; if (scene.tick) scene.tick(now / 1000, dt); if (def.drift && !hovering && orbit.tilted) orbit.set({ yaw: orbit.yaw + dt * def.drift }); }
@@ -46,13 +50,27 @@ export function runScene(el, def, o) {
     },
   });
   // lift(): the view's own Tilt / Flat button. The scene redraws its controls and the host is told (o.onTilt).
-  const lift = () => { orbit.tilt(); if (scene.relabel) scene.relabel(); if (o.onTilt) o.onTilt(orbit.tilted); };
+  const lift = () => { orbit.tilt(); if (scene.relabel) scene.relabel(); refit(); if (o.onTilt) o.onTilt(orbit.tilted); };
   const scene = def.build({ stage, frame, orbit, invalidate, lift, ...o });
-  const refit = () => stage.fit((def.home && def.home.dist) || 48, scene.reach);   // the camera is framed to what the scene really drew
+  // The camera is framed to what the scene really drew, in the room the controls leave. A pane taller than it is wide looks
+  // further down on a lifted scene when that shows clearly more of it (a ground layout does; a standing column doesn't).
+  const frameAt = view => stage.fit({ ...view, dist: (def.home && def.home.dist) || 48, room: frame.room(stage), fill: def.home && def.home.fill, also: scene.framing && scene.framing(), keep: scene.keep && scene.keep() });
+  const refit = () => {
+    orbit.open(null);
+    const own = orbit.rest();
+    if (orbit.tilted && !own.long && (stage.camera.aspect || 1) < 0.85) {
+      const steeper = [0, 0.2, 0.4].map(more => ({ ...own, pitch: Math.min((def.home && def.home.maxPitch) || 1.4, own.pitch + more) }));
+      const area = steeper.map(frameAt);
+      let best = 0; for (let i = 1; i < area.length; i++) if (area[i] > area[best] * 1.12) best = i;
+      orbit.open(steeper[best].pitch);
+    }
+    frameAt(orbit.rest());
+    fitted = frame.room(stage);
+  };
   refit(); invalidate();
   return {
     view: def.id,
-    resize() { stage.resize(); invalidate(); },
+    resize() { stage.resize(); refit(); invalidate(); },
     // false after a resize that calls for another arrangement (the Heat clock's dials, side by side or stacked): mount it again
     fits: () => !scene.fits || scene.fits(stage.camera.aspect || 1),
     // what is under a point of the page (client coordinates): { kind, id, tip } or null. kind "note" is a note's id;
@@ -73,7 +91,7 @@ export function runScene(el, def, o) {
     extent() { settle(); return stage.extent(); },
     cost() { settle(); return stage.cost(); },
     // tilt(true) shows it in 3D, tilt(false) lays it flat; returns how it is now (tilt() only asks)
-    tilt(on) { if (on !== undefined && !!on !== orbit.tilted) { orbit.tilt(on); if (scene.relabel) scene.relabel(); } return orbit.tilted; },
+    tilt(on) { if (on !== undefined && !!on !== orbit.tilted) { orbit.tilt(on); if (scene.relabel) scene.relabel(); refit(); invalidate(); } return orbit.tilted; },
     api: scene.api || {},
     dispose() { dead = true; cancelAnimationFrame(raf); orbit.dispose(); if (scene.dispose) scene.dispose(); frame.dispose(); stage.dispose(); },
   };

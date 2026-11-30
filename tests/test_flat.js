@@ -15,6 +15,16 @@ const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const depth = async () => { const o = await at([0, 0, 0]), up = await at([0, 4, 0]), side = await at([4, 0, 0]), back = await at([0, 0, 4]); return apart(o, up) / Math.max(apart(o, side), apart(o, back)); };
 // how much bigger the same ground step looks when it is nearer the viewer above (1: no perspective at all)
 const grows = async h => apart(await at([0, h, 0]), await at([4, h, 0])) / apart(await at([0, 0, 0]), await at([4, 0, 0]));
+// a place to start a drag: bare picture, still bare once the pointer rests there (a name shown on hover takes the press)
+const bare = async b => {
+  for (const [fx, fy] of [[0.55, 0.6], [0.62, 0.66], [0.7, 0.55], [0.5, 0.72], [0.66, 0.45], [0.8, 0.62]]) {
+    const p = { x: b.x + b.w * fx, y: b.y + b.h * fy };
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p });
+    await page.drawn();
+    if (await ev(`document.elementFromPoint(${p.x}, ${p.y}).tagName === "CANVAS"`)) return p;
+  }
+  throw new Error("no bare spot to drag from");
+};
 const size = () => ev(`(() => { const r = document.querySelector("canvas").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 try {
   const all = await ev("VaultGraphViews.VIEWS.map(v => v.id)");
@@ -32,7 +42,7 @@ try {
     ok(shallow < 0.2 && shallow < deep / 2, `${view}: flat shows next to no depth (a step up is ${shallow.toFixed(2)} of a step across; ${deep.toFixed(2)} in 3D)`);
     const near = await grows(flat.dist * 0.2);
     if (view !== "clock") ok(Math.abs(near - 1) < 0.1, `${view}: flat has next to no perspective (a step looks ${near.toFixed(2)} times as long when higher up)`);
-    const b = await size(), from = { x: b.x + b.w * 0.55, y: b.y + b.h * 0.6 }, was = await at([0, 0, 0]);
+    const b = await size(), from = await bare(b), was = await at([0, 0, 0]);
     await page.drag(from, { x: from.x - 120, y: from.y - 40 });
     const slid = await turn(), now = await at([0, 0, 0]);
     same(`${view}: a drag doesn't turn a flat picture`, [slid.yaw, slid.pitch], [flat.yaw, flat.pitch]);

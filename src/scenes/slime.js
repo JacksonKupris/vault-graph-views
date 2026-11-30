@@ -46,7 +46,11 @@ export const slime = {
     const widths = () => { const a = S.frames[Math.floor(t)], b = S.frames[Math.min(T, Math.floor(t) + 1)], f = t - Math.floor(t); return Array.from(a, (x, e) => x + (b[e] - x) * f); };
     const carrying = w => w.filter(x => x / peak >= CARRY).length;
     const size = i => (hub.has(i) ? 0.75 : 0.4);
-    let current = widths(); heights();
+    let current = widths();
+    // a note rises and sinks as the mould grows: the camera is framed for the highest and lowest each one gets, so growth never leaves the room
+    const tallest = new Float64Array(n), lowest = new Float64Array(n).fill(Infinity);
+    for (let k = 0; k <= T; k++) { current = S.frames[k]; heights(); high.forEach((y, i) => { tallest[i] = Math.max(tallest[i], y); lowest[i] = Math.min(lowest[i], y); }); }
+    current = widths(); heights();
     // light: a halo on each hub, and pulses streaming along every link that carries flow, from the note with less flow through it to the one with more
     // (the way the real mould streams its cytoplasm toward the food); a link that has faded carries none, its pulses rest inside a note
     const PER = 2, haloAt = [...hub];
@@ -99,6 +103,7 @@ export const slime = {
       beads.instanceMatrix.needsUpdate = true; if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
     }
     function open(i) { selected = i; refresh(); invalidate(); onOpen(S.ids[i]); }
+    const framing = () => S.ids.flatMap((_, i) => [tallest[i], lowest[i]].map(y => [place(i)[0], y, place(i)[1]]));
     const targets = () => S.ids.map((id, i) => { return { at: lift(i), r: size(i) * 1.3, key: { kind: "note", id, tip: `${name(i)}${hub.has(i) ? " · hub" : ""}` } }; });
     const I = slimeInsights({ n, bars: S.bars, kept: S.kept, hubs: S.hubs, order: S.ids.map((_, i) => i) }, name);
     // Simulate: the greedy loop (simulate.js) on this view's own notes. Each row is one link, tested against random links; it leaves
@@ -125,7 +130,7 @@ export const slime = {
     explain();
     refresh();
     return {
-      targets,
+      targets, framing,
       click(key) { if (key.kind === "note") open(at.get(key.id)); },
       hover(key) { const h = key && key.kind === "note" ? at.get(key.id) : null; if (h !== hovered) { hovered = h; refresh(); } },
       update(next) { if ("declined" in next) { inputs = { ...inputs, declined: next.declined }; if (sim) { kept(); explain(); } } if ("selected" in next) { selected = next.selected && at.has(next.selected) ? at.get(next.selected) : null; refresh(); } },
