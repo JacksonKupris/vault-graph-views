@@ -5,6 +5,7 @@
 //   hover(key)     optional: the pointer is over one (or null)
 //   update(inputs) the host's state changed (a new scan, a selection)
 //   frame()        optional: once before every drawn frame
+//   reach(aspect)  optional: how far back the opening view stands to fill a pane of that shape
 //   fits(aspect)   optional: false when the pane's shape now calls for another arrangement than the one built
 //   stat()         its one-line summary; today() { text, label, run } or null; api: what its test reads
 // It draws only when something changed (a turn, a click, an update), not every frame.
@@ -47,7 +48,7 @@ export function runScene(el, def, o) {
   // lift(): the view's own Tilt / Flat button. The scene redraws its controls and the host is told (o.onTilt).
   const lift = () => { orbit.tilt(); if (scene.relabel) scene.relabel(); if (o.onTilt) o.onTilt(orbit.tilted); };
   const scene = def.build({ stage, frame, orbit, invalidate, lift, ...o });
-  const refit = () => stage.fit((def.home && def.home.dist) || 48);   // the camera is framed to what the scene really drew
+  const refit = () => stage.fit((def.home && def.home.dist) || 48, scene.reach);   // the camera is framed to what the scene really drew
   refit(); invalidate();
   return {
     view: def.id,
