@@ -16,7 +16,7 @@ const entry = `
     const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
     const stage = makeStage(el, { bg: "#101014" }, { fog: false, glow });
     const square = new Mesh(new PlaneGeometry(10, 10), new MeshBasicMaterial({ color })); square.rotation.z = 0.3; stage.scene.add(square);
-    stage.fit(30); stage.orbit(0, 0, 30);
+    stage.fit({ dist: 30, yaw: 0, pitch: 0 }); stage.orbit(0, 0, 30);
     const img = new Image(); img.src = stage.snapshot(); await img.decode();
     const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d"); x.drawImage(img, 0, 0);
     const d = x.getImageData(0, 0, c.width, c.height).data, at = (i, y) => [0, 1, 2].map(k => d[(y * c.width + i) * 4 + k]);

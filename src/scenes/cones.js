@@ -118,7 +118,7 @@ const isoOf = day => new Date(day * DAY).toISOString().slice(0, 10);
 
 export const cones = {
   id: "cones", name: "Light cones", hint: "What a note rested on and what it touched",
-  home: { yaw: 0.7, pitch: 0.32, dist: 52, min: 14, max: 120 }, stage: { light: "camera", fog: [70, 170], ambient: 0.6, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
+  home: { yaw: 0.7, pitch: 0.32, dist: 52, fill: 0.88, min: 14, max: 120 }, stage: { light: "camera", fog: [70, 170], ambient: 0.6, glow: { strength: 0.5, radius: 0.4, threshold: 0.85 } },
   actions: ["graph"],
   build({ stage, frame, orbit, lift, data, inputs, motion, onOpen, onAction, theme, invalidate }) {
     const G = causalGraph(data.nodes, data.links), ids = [...G.day.keys()];
@@ -248,7 +248,7 @@ export const cones = {
     const stat = () => (selected ? `${name(selected)} · ${plural(conesOf(selected).past.size, "note")} in its past · ${plural(conesOf(selected).future.size, "note")} in its future` : `${plural(ids.length, "dated note")} · ${plural(pairs.length, "link")} · ${daysApart(isoOf(from), isoOf(to))} days`);
     const byWeight = list => [...list].sort((a, b) => importance(byId.get(b)) - importance(byId.get(a)));
     function names() {
-      const f = focus(), C = f ? conesOf(f) : null, labels = [];
+      const f = focus(), C = f ? conesOf(f) : null, labels = [], lanes = [];
       const note = (id, extra) => ({ text: clip(name(id), 28), at: now.get(id), dy: -16, run: () => open(id), title: `Open ${name(id)}`, ...extra });
       if (f) {
         labels.push(note(f, { text: clip(name(f), 34), strong: true, dy: -20 }));
@@ -260,9 +260,10 @@ export const cones = {
       }
       periods.forEach((p, i) => labels.push({ text: p.text, at: periodAt[i], color: theme.muted, dy: flat && !tall ? 14 : 0 }));
       // on a tall pane the lanes are narrower than their names: the names take three heights in turn
-      if (flat) flatL.lanes.forEach((lane, i) => { const t = -flatL.long / 2 - 0.6, c = lane.at; labels.push({ text: clip(topic.get(lane.cluster) || "No topic", tall ? 12 : 22), at: tall ? [c, 0, t] : [t, 0, c - lane.width * 0.32], color: pal[lane.cluster % pal.length], ...(tall ? { dy: -(i % 3) * 22 } : { side: "right", dx: 12 }) }); });
+      if (flat) flatL.lanes.forEach((lane, i) => { const t = -flatL.long / 2 - 0.6, c = lane.at; lanes.push({ text: clip(topic.get(lane.cluster) || "No topic", tall ? 12 : 22), at: tall ? [c, 0, t] : [t, 0, c - lane.width * 0.32], color: pal[lane.cluster % pal.length], ...(tall ? { dy: -(i % 3) * 22 } : { side: "right", dx: 12 }) }); });
       else if (!f) for (const s of L.sectors.slice(0, 6)) labels.push({ text: clip(topic.get(s.cluster) || "No topic", 20), at: [Math.cos(s.angle) * SIZE * 0.95, TOP + 3, Math.sin(s.angle) * SIZE * 0.95], color: pal[s.cluster % pal.length] });
       if (!f) for (const id of byWeight(ids).slice(0, 4)) labels.push(note(id));
+      labels.splice(f ? 1 : labels.length, 0, ...lanes);   // after the picked note's name, ahead of the names around it
       frame.labels(labels);
     }
     // where the period dates go: down the left edge in 3D whichever way it is turned, along the top or left edge when flat
@@ -326,14 +327,8 @@ export const cones = {
       update(next) { if ("selected" in next && next.selected !== selected) choose(next.selected); },
       relabel() { flat = !orbit.tilted; drawScale(); move(); placeDates(); paint(); },
       fits: aspect => (aspect < 1) === tall,
-      // the timeline is framed to the pane; standing, the shared framing does it
-      reach(aspect) {
-        const half = Math.tan((25 * Math.PI) / 180);
-        // standing: the column of floors and its names fill the height, or the width of a narrow pane
-        if (!flat) return Math.max((TOP + SIZE * 0.55) / (half * 0.78), (SIZE * 1.15) / (half * aspect * 0.98));
-        const w = (tall ? flatL.across : flatL.long) + (tall ? 5 : 11), h = (tall ? flatL.long : flatL.across) + 3;
-        return Math.max(h / 2 / (half * 0.66), w / 2 / (half * aspect * 0.96));
-      },
+      // flat on a tall pane, the lanes' names stand in three rows above them: that much more is framed
+      keep: () => (flat && tall ? [[0, 0, -flatL.long / 2 - flatL.long * 0.13]] : []),
       stat,
       today: () => { const best = furthest(); return best ? { text: `${name(best)} reaches the most: ${plural(conesOf(best).future.size, "note")} in its future`, label: "Show it", run: () => { choose(best); invalidate(); } } : null; },
       api: { layout: () => L, graph: () => G, cones: id => conesOf(id), selected: () => selected, notes: () => ids, pos: () => Object.fromEntries(now), settled: () => !travel, lit: () => (selected ? litPairs.length : 0), walls: () => shell.children.filter(o => o.isMesh).length, curves: () => lit.children.length, coneRadius },

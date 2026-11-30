@@ -60,6 +60,7 @@ export function makeFrame(el, t) {
   // where the canvas's top left is inside this overlay: a host can lay the overlay and the canvas out differently (a toolbar above one),
   // so a point projected onto the canvas is moved by this before it is drawn here
   const origin = stage => { const c = stage.canvas.getBoundingClientRect(), o = root.getBoundingClientRect(); return { x: c.left - o.left, y: c.top - o.top }; };
+  let held = null;
   let pinned = [], info = null, cardOpen = false, lastControls = {}, markText = null;
   // the host's marked notes: a ring on each and one legend item (see rings, mark)
   const ringEls = [];
@@ -134,6 +135,14 @@ export function makeFrame(el, t) {
       tipEl.style.display = text ? "block" : "none";
       if (text) { tipEl.textContent = text; css(tipEl, { left: Math.max(4, Math.min(root.clientWidth - 264, x + 14)) + "px", top: Math.max(4, y + 16) + "px" }); }
     },
+    // the room the controls leave on the canvas: under the stat line and legend, over the first line or button at the bottom
+    room(stage) {
+      const o = origin(stage), H = stage.canvas.clientHeight, first = controlsEl.firstElementChild;
+      const low = first && lastControls.at !== "centre" ? controlsEl.offsetTop + first.offsetTop - o.y : H;
+      return { top: Math.max(0, headEl.offsetTop + headEl.offsetHeight - o.y), bottom: Math.min(H, low) };
+    },
+    // where on the canvas the pointer rests on a thing of the picture (null: on none)
+    under(point) { held = point; },
     place(stage) {
       const W = root.clientWidth, H = root.clientHeight, taken = [];
       const o = origin(stage);
@@ -149,6 +158,8 @@ export function makeFrame(el, t) {
         }
         n.style.display = show ? "" : "none";
         if (show) { n.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; taken.push([x, y, w, h]); }
+        // over the thing the pointer rests on, a name lets the press through to it
+        if (l.run) n.style.pointerEvents = show && held && held.x + o.x >= x && held.x + o.x <= x + w && held.y + o.y >= y && held.y + o.y <= y + h ? "none" : "auto";
       }
     },
     dispose() { root.remove(); },
