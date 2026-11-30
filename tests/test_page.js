@@ -17,6 +17,16 @@ try {
   same("the Notes view mounts", await page.mount("bodies"), null);
   same("the view says which it is", await ev(`${V}.view`), "bodies");
 
+  // a failure's line goes away once another view mounts, so it never sits over a view that works
+  ok(!!(await page.mount("no-such-view")), "an unknown view fails");
+  ok((await ev(`document.getElementById("said").textContent`)).startsWith("Failed"), "the page says it failed");
+  await page.mount("bodies");
+  same("the failure line is gone after a good mount", await ev(`document.getElementById("said").textContent`), "");
+
+  // views whose extra input is made for the sample graph, so a run on other data can't draw them (npm run look3d)
+  same("the page lists the views that need their own input", await ev("Object.keys(window.__needs || {}).sort().join()"), "foodweb,genome,subway");
+  for (const [view, need] of Object.entries(await ev("window.__needs || {}"))) ok(await ev(`!!window.${need.global}`), `${view}: the page has its ${need.input}`);
+
   // it draws: many pixels that are not the background, in more than one colour
   const pic = await page.pixels();
   ok(pic.w > 300 && pic.h > 300, `the canvas fills the page (${pic.w} x ${pic.h})`);

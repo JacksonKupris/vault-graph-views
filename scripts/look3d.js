@@ -32,9 +32,11 @@ for (const size of SIZES) {
   if (!page) stop("no Chrome found (set CHROME_PATH)");
   try {
     if (data) await page.ev(`window.__DATA = ${data}; 1`);
+    const needs = await page.ev("window.__needs");
     for (const view of await page.ev("VaultGraphViews.VIEWS.map(v => v.id)")) {
       const row = (result[view] ||= {});
       try {
+        if (data && needs[view]) throw new Error(`needs the plugin's ${needs[view].input} data for this graph`);
         const m = await measure(page, view);
         await page.drawn();
         for (const pose of POSES) {
