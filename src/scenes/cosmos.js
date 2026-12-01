@@ -18,7 +18,7 @@ import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
 import { plural, clip } from "../text.js";
 import { tooFew } from "./few.js";
-import { project } from "../pick.js";
+import { project, nearest } from "../pick.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5, moon: 2.6 };
@@ -293,6 +293,7 @@ export const cosmos = {
     if (!L.bodies.length && !offers(data, L.asked).length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
+    let targets = null;
     let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, moonMesh = null, health = new Map(), wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
     let held = null, last = null;   // the body being dragged · the last change to the sky: what to say, and how to undo it
     let adding = null;              // null · "choose" a body to add · the one being placed
@@ -955,7 +956,7 @@ export const cosmos = {
     stage.sky({ top: "#02030a", haze: "#070b18", stars: 900, starColor: "#aebbe0", allRound: true });
     draw();
     return {
-      targets: () => [
+      targets: targets = () => [
         ...L.worms.map(w => ({ at: stage3(wormPath(L, w, 2)[1]), r: WORM.mouth * SCALE, key: { kind: "worm", id: w.id, tip: `Suggested link: ${name(w.from)} and ${name(w.to)}` } })),
         ...moving.length ? L.bodies.flatMap(b => (b.type === "binary" ? [0, 1].map(i => add(bodyAt(L, b.id), pairAt(L, b, i))) : [bodyAt(L, b.id)])
           .map(at => ({ at: stage3(at), r: SIZE[b.type] * SCALE, key: { kind: "body", id: b.id, tip: `${title(b)} · holds ${plural(heldBy(b.id), "note")}${health.has(b.id) ? ` · ${health.get(b.id)}% healthy` : ""}` } }))) : [],
@@ -985,6 +986,20 @@ export const cosmos = {
       keep: () => keptIn(L).map(stage3),
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
       api: {
+        // each thing that can be pressed, and whether a press on or just inside it gets it
+        reach: () => {
+          const items = targets(), got = new Map();
+          for (const it of items) {
+            const p = project(stage, it.at), name = it.key.kind + " " + it.key.id;
+            if (!got.has(name)) got.set(name, { kind: it.key.kind, id: it.key.id, reached: false });
+            if (!p) continue;
+            const r = it.r * p.px, spots = [[0, 0], ...[0.45, 0.85].flatMap(k => Array.from({ length: 12 }, (_, i) => [Math.cos((i / 6) * Math.PI) * r * k, Math.sin((i / 6) * Math.PI) * r * k]))];
+            const own = ([x, y]) => { const k = nearest(stage, items, p.x + x, p.y + y); return !!k && k.kind === it.key.kind && k.id === it.key.id; };
+            const inside = ([x, y]) => p.x + x >= 0 && p.x + x <= stage.canvas.clientWidth && p.y + y >= 0 && p.y + y <= stage.canvas.clientHeight;
+            if (spots.some(s => inside(s) && own(s))) got.get(name).reached = true;
+          }
+          return [...got.values()];
+        },
         // where each body and the cloud are on the canvas, how far each reaches, and the room the controls leave
         spots: () => {
           const room = frame.room(stage), width = stage.canvas.clientWidth;

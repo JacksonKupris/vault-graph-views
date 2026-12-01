@@ -515,6 +515,29 @@ try {
     await tab.shot(mobile ? "framed-phone" : "framed");
     if (mobile) await tab.close();
   }
+  // everything drawn can be pressed where it is drawn: bodies and wormholes as the sky opens; a note or a moon, which a
+  // nearer thing may cover for a while, at some point of the sky's motion
+  for (const mobile of [false, true]) {
+    const tab = mobile ? await openDev({ mobile }) : page, where = mobile ? "on a phone" : "on a desktop";
+    await tab.mount("cosmos"); await tab.drawn();
+    const base = await tab.ev("window.__DATA"), held = await tab.ev(`${A}.layout().notes.map(n => n.id)`);
+    await tab.mount("cosmos", undefined, { ...base, nodes: base.nodes.map(n => ({ ...n, tasks: held.slice(0, 12).includes(n.id) ? 2 : 0 })) });
+    await tab.drawn();
+    const seen = new Set(), all = new Set(), opening = await tab.ev(`${A}.reach()`);
+    for (let i = 0; i < 16; i++) {
+      for (const t of await tab.ev(`${A}.reach()`)) { all.add(t.kind + " " + t.id); if (t.reached) seen.add(t.kind + " " + t.id); }
+      await tab.ev(`${A}.step(173)`); await tab.drawn();
+    }
+    for (const kind of ["body", "worm"]) {
+      const of = opening.filter(t => t.kind === kind), lost = of.filter(t => !t.reached).map(t => t.id);
+      ok(of.length > 0 && !lost.length, `every ${kind} can be pressed as the sky opens ${where} (${of.length}; not ${lost.slice(0, 4).join(", ")})`);
+    }
+    for (const kind of ["note", "moon"]) {
+      const of = [...all].filter(k => k.startsWith(kind + " ")), lost = of.filter(k => !seen.has(k));
+      ok(of.length > 0 && !lost.length, `every ${kind} can be pressed at some point of the motion ${where} (${of.length}; not ${lost.slice(0, 4).join(", ")})`);
+    }
+    if (mobile) await tab.close();
+  }
   await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;

@@ -200,6 +200,8 @@ const BREAKS = [
   { what: "pressing a task moon opens its note", file: "src/scenes/cosmos.js", from: "if (key.kind === \"note\" || key.kind === \"moon\")", to: "if (key.kind === \"note\")", test: "test_cosmos.js" },
   { what: "the camera leaves room for orbits and the cloud's trip", file: "src/scenes/cosmos.js", from: "keep: () => keptIn(L).map(stage3),", to: "keep: () => [],", test: "test_cosmos.js" },
   { what: "the cloud's name gives way instead of going", file: "src/scenes/cosmos.js", from: "dy: -36, stack: true,", to: "dy: -36,", test: "test_cosmos.js" },
+  { what: "a note's press area leaves room for the body it circles", file: "src/scenes/cosmos.js", from: "r: SIZE.note * SCALE * 1.4", to: "r: SIZE.note * SCALE * 14", test: "test_cosmos.js" },
+  { what: "wormholes stay pressable", file: "src/scenes/cosmos.js", from: "...L.worms.map(w => ({ at:", to: "...L.worms.map(w => ({ under: true, r0: 0, at:", test: "test_cosmos.js" },
   { what: "a food web made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, w.ids)) out.push", to: "if (false) out.push", test: "test_contract.js" },
   { what: "a subway made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, inp.subway.stations.map(s => s.id))) out.push", to: "if (false) out.push", test: "test_contract.js" },
   { what: "a press leaves the old tooltip standing", file: "src/run.js", from: "scene.click(k); unrest(); invalidate();", to: "scene.click(k); invalidate();", test: "test_states.js" },
