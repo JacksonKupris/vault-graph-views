@@ -19,6 +19,8 @@ const BREAKS = [
   { what: "a name that comes up under the pointer takes the press", file: "src/run.js", from: "frame.under(k ? { x: x - b.left, y: y - b.top } : null);", to: "frame.under(null);", test: "test_fit.js" },
   { what: "a Cosmos star holds still", file: "src/scenes/cosmos.js", from: "sun.surface.rotation.y += dt * SPIN; ", to: "", test: "test_cosmos.js" },
   { what: "a Cosmos corona turns away from the viewer", file: "src/scenes/cosmos.js", from: "sun.crown.quaternion.copy(stage.camera.quaternion)", to: "sun.crown.quaternion.identity()", test: "test_cosmos.js" },
+  { what: "a Cosmos body loses the name its host gave it", file: "src/scenes/cosmos.js", from: "b => (b.name ? b.name : ", to: "b => (", test: "test_cosmos.js" },
+  { what: "a Cosmos black hole calls every note it holds stale", file: "src/scenes/cosmos.js", from: 'b.target == null || b.target === "stale"', to: "true", test: "test_cosmos.js" },
   { what: "a Cosmos pair is lit from the wrong side", file: "src/scenes/cosmos.js", from: "if (p.toward) p.g.userData.sun.lit.lookAt(...stage3(p.toward()));", to: "", test: "test_cosmos.js" },
   { what: "a Cosmos planet's night faces its star", file: "src/scenes/cosmos.js", from: "if (p.light) p.g.userData.dark.lookAt(...stage3(p.light().at));", to: "", test: "test_cosmos.js" },
   { what: "a Cosmos planet has no night side", file: "src/scenes/cosmos.js", from: "NIGHT * t * t * (3 - 2 * t)", to: "0", test: "test_cosmos.js" },

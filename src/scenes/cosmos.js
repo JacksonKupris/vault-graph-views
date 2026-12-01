@@ -4,6 +4,7 @@
 //   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.wanted[] (id, name, refs)
 //                 · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
+//                 a body's `name`, when the host gives one, is what it is called
 //   inputs.declined [{ from, to }] suggested links the person has declined, kept by the host so they stay gone
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
 //   onAction("move-body", { id, orbit }) when a body was dragged to a new orbit (null: the move was undone); saved as that
@@ -283,6 +284,8 @@ export function orbitPath(b, points = 128) {
 const AHEAD = new Vector3(0, 0, 1), spin = new Quaternion();
 const stage3 = p => [p[0] * SCALE, p[1] * SCALE, p[2] * SCALE];
 
+const staleHole = b => b.target == null || b.target === "stale";
+
 export const cosmos = {
   id: "cosmos", name: "Cosmos", hint: "The vault as a sky: stars on maps, planets on searches, a black hole holding the stale notes",
   home: { yaw: 0.5, pitch: 0.9, fill: 0.99, dist: 80, min: 8, max: 300 }, stage: { light: "camera", fog: false, ambient: 0.45, sun: 0.5, glow: { strength: 0.75, radius: 0.55, threshold: 0.8 } },
@@ -299,7 +302,7 @@ export const cosmos = {
     let adding = null;              // null · "choose" a body to add · the one being placed
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
-    const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target).replace(/^tag:/, "#"));
+    const title = b => (b.name ? b.name : b.type === "blackhole" ? (staleHole(b) ? "Stale notes" : "Black hole") : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target).replace(/^tag:/, "#"));
     const topicOf = b => {
       const count = new Map();
       for (const n of L.notes) if (n.body === b.id) { const c = byId.get(n.id).cluster; count.set(c, (count.get(c) || 0) + 1); }
@@ -913,11 +916,13 @@ export const cosmos = {
     }
 
     const falling = () => L.notes.filter(n => n.hold.falling);
+    // a black hole's filter is the host's: its notes are only called stale when staleness is what it filters on
+    const allStale = () => L.bodies.every(b => b.type !== "blackhole" || staleHole(b));
     // the key and the insights say what is in the sky now, so they are made again whenever the bodies change
     function explain() {
       const stale = falling(), biggest = L.bodies.slice().sort((p, q) => heldBy(q.id) - heldBy(p.id))[0];
       const insights = [];
-      if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
+      if (stale.length) insights.push({ text: `${plural(stale.length, allStale() ? "stale note" : "note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
       if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
       const weak = L.bodies.filter(b => health.get(b.id) < 70).sort((p, q) => health.get(p.id) - health.get(q.id))[0];
       if (weak) insights.push({ text: `${title(weak)} has the weakest ring: ${health.get(weak.id)}% healthy, counting its notes that are on a map, linked and current.`, label: "Only these", run: () => pick(weak.id) });
@@ -932,13 +937,13 @@ export const cosmos = {
       if (L.belt.length) insights.push({ text: `${plural(L.belt.length, "note")} ${L.belt.length === 1 ? "is" : "are"} linked to but not written yet.`, label: "Most linked", run: () => onOpen(L.belt.reduce((p, q) => (q.refs > p.refs ? q : p)).id) });
       const has = type => L.bodies.some(b => b.type === type);
       frame.explain({
-        plain: "Picture a night sky. A star is one of your maps, and the notes it leads to circle it. Stale notes fall into a black hole.",
+        plain: `Picture a night sky. A star is one of your maps, and the notes it leads to circle it. ${allStale() ? "Stale notes" : "Notes its filter finds"} fall into a black hole.`,
         about: "A note circles the body nearest to it by links. A long, swooping orbit is a note edited lately or one long untouched; a round one is in between. An orbit running the other way is a note that links to the star's map with no link back.",
         legend: [
           has("star") && { color: theme.palette[0], text: "star = a map, colour = topic" },
           has("planet") && { color: theme.palette[1], text: "planet = what a search finds" },
           has("binary") && { color: theme.palette[2], text: "two stars = two notes compared" },
-          has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
+          has("blackhole") && { color: FIRE, text: `black hole = ${allStale() ? "stale notes" : "notes its filter finds"}` },
           has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
           { color: theme.fg, text: "dot = a note, brighter if edited lately" },
           L.cloud && { color: GAS[0], text: "cloud = notes with no links" },
@@ -984,7 +989,7 @@ export const cosmos = {
       stat,
       // the camera leaves room for where things will go, not only where they are: each body's orbit and the cloud's trip
       keep: () => keptIn(L).map(stage3),
-      today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
+      today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is ${staleHole(L.byBody.get(n.body)) ? "stale and " : ""}falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
       api: {
         // each thing that can be pressed, and whether a press on or just inside it gets it
         reach: () => {
