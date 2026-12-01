@@ -3,7 +3,7 @@
 // picks it without opening it, a real click opens a note, and Day / Night changes the look and nothing else.
 //   node tests/test_city.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cityLayout } from "../src/scenes/city.js";
+import { cityLayout, PITCH } from "../src/scenes/city.js";
 
 const NAME = "city", { ok, same, done } = checks(NAME);
 
@@ -22,6 +22,23 @@ same("the buildings written in the last week are new, newest first", L.fresh, ["
 same("an older note, a note with no date and the map are not", ["d", "old", "m0"].filter(id => L.fresh.includes(id)), []);
 const many = { ...data, nodes: Array.from({ length: 30 }, (_, i) => N("n" + i, { inlinks: 1, born: day(1) })) };
 same("at most 15 are new at once", cityLayout(many, { now: NOW }).fresh.length, 15);
+
+// a town of very unequal topics: each district takes the ground its notes need, and its name has clear ground in front
+const sizes = [60, 50, 40, 30, 20, 16, 12, 10, 8, 6, 5, 4];
+const town = cityLayout({ ...data, nodes: sizes.flatMap((n, c) => Array.from({ length: n }, (_, i) => N(`t${c}-${i}`, { cluster: c, inlinks: i % 5, words: 4000 }))), clusters: sizes.map((n, c) => ({ id: c, name: `T${c}`, label: `T${c}`, size: n })) }, { now: NOW });
+const area = p => p.w * p.deep, sum = list => list.reduce((s, x) => s + x, 0);
+const built = sum(sizes) * PITCH * PITCH / sum(town.pads.map(area));
+ok(built > 0.45, `buildings fill their districts (${(built * 100).toFixed(0)}% of the pavement is built on)`);
+const [bx, bz] = [town.bounds.x[1] - town.bounds.x[0], town.front - town.bounds.z[0]], paved = sum(town.pads.map(area)) / (bx * bz);
+ok(paved > 0.6, `districts fill the town (${(paved * 100).toFixed(0)}% of it is a district)`);
+ok(area(town.pads[11]) < area(town.pads[0]) / 4, "a small topic's district is far smaller than a big one's");
+const outside = town.towers.filter(t => t.d >= 0).filter(t => { const p = town.pads[t.d]; return Math.abs(t.x - p.x) + t.w / 2 > p.w / 2 || Math.abs(t.z - p.z) + t.w / 2 > p.deep / 2; });
+same("every building stands inside its district", outside.map(t => t.n.id), []);
+const clash = town.pads.flatMap((a, i) => town.pads.slice(i + 1).filter(b => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.z - b.z) < (a.deep + b.deep) / 2).map(b => [a.d, b.d]));
+same("no two districts overlap", clash, []);
+const crowded = town.districts.filter((d, i) => town.towers.some(t => t.d === i && t.kind === "tower" && t.z + t.w / 2 > d.nameAt[2] - 1.5));
+same("every district's name has clear ground behind it, at the front edge", crowded.map(d => d.name), []);
+ok(town.districts.every((d, i) => d.nameAt[2] >= town.pads[i].z + town.pads[i].deep / 2), "and stands in front of the district");
 
 const page = await openDev();
 if (!page) { done(); skip(NAME); }
@@ -49,6 +66,8 @@ try {
   ok(day.roads > 0, `streets run around the districts (${day.roads})`);
   ok(day.trees > 0, `trees line the pavements (${day.trees})`);
   same("and none grows inside a building", day.treesInside, 0);
+  same("cars drive on the roads", day.carsOffRoad, 0);
+  ok(day.cars > 0, `there are cars (${day.cars})`);
   same("every town hall has its pitched roof", day.gables, await ev(`${A}.halls()`));
   same("drawing in software, no shadows are cast", day.shadows, false);
   same("City mounts on a PC with a graphics card", await page.mount("city", { quality: "full" }, fresh), null);
@@ -60,6 +79,7 @@ try {
   await ev(`${A}.hold()`); await page.drawn();
   const dark = await lit();
   ok(dark.glow > day.glow && dark.sun < day.sun, `at night the windows shine harder and the sun is faint (${dark.glow} against ${day.glow}; ${dark.sun} against ${day.sun})`);
+  same("and at night the cars stay on the roads", [dark.carsOffRoad, dark.cars], [0, day.cars]);
   await page.shot("city-full-night");
   same("back to the day city", await page.mount("city", undefined, fresh), null);
   await ev(`${A}.hold()`); await page.drawn();
