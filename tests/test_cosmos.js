@@ -39,6 +39,17 @@ ok(far < 110, "and a note stays with its star: " + far.toFixed(0));
   ok(wellAt(G, was[0], was[2]) < before - 5 && dip(s.id) > 30, "and the dip moves with the body");
 }
 same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [{ id: "p", type: "planet", target: "loose" }] }).notes.map(n => n.id), ["loose"]);
+// the nebula: the notes with no links at all drift inside one slow cloud
+{
+  const N = cosmosLayout({ ...data, nodes: [...data.nodes, note("x"), note("y")], links: [...data.links, link("x", "y")] });
+  const inside = () => N.field.filter(f => f.neb).every(f => dist(f.p, N.cloud.p) <= N.cloud.r);
+  same("only the notes with no links are in the cloud", N.field.filter(f => f.neb).map(f => f.id), ["loose"]);
+  ok(inside(), "and start inside it");
+  const was = N.cloud.p.slice(), at = N.field.find(f => f.neb).p.slice();
+  step(N, 900);
+  ok(dist(N.cloud.p, was) > 5 && dist(N.field.find(f => f.neb).p, at) > 5 && inside(), "the cloud goes round, its notes with it");
+  ok(cosmosLayout({ ...data, links: [...data.links, link("loose", "ghost")] }).cloud === null, "no unlinked note, no cloud");
+}
 same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
 
@@ -128,6 +139,21 @@ try {
   await ev(`${A}.step(700)`); await page.drawn();
   ok(drawnOut(await falls()), "and still points at it further round");
   await ev(`${A}.step(-700)`);
+  const gas = () => ev(`${A}.gas()`);
+  const g = await gas();
+  const alone = await ev(`(() => { const D = window.__DATA, linked = new Set(D.links.filter(l => l.kind === "link" || l.kind === "moc").flatMap(l => [l.source, l.target])); return ${A}.layout().field.filter(f => !linked.has(f.id)).length; })()`);
+  ok(alone > 0, "the sample vault has notes with no links");
+  ok(!!g && g.layers >= 12 && g.depth > 0.5 * g.radius && g.notes === alone && g.inside === alone,
+    `the cloud is layered gas with depth, and its notes are drawn inside it (${JSON.stringify(g)})`);
+  await ev(`${A}.step(900)`); await page.drawn();
+  const later = await gas();
+  ok(later.inside === alone && later.moved > 0.1, `the gas travels with its notes (${JSON.stringify(later)})`);
+  await ev(`${A}.step(-900)`); await page.drawn();
+  await page.shot("cosmos-cloud");
+  ok((await text(".vgv-legend")).includes("cloud = notes with no links"), "the key explains the cloud");
+  await ev(`[...document.querySelectorAll(".vgv-labels > *")].find(n => n.textContent === "Unlinked notes").click()`); await page.drawn();
+  ok((await ev(`${A}.focus()`)) === "cloud" && /Unlinked notes: \d+ notes?/.test(await ev("document.body.innerText")), "pressing the cloud's name shows only its notes");
+  await ev(`${A}.pick("cloud")`); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();

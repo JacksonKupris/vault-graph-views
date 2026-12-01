@@ -5,7 +5,7 @@
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
 import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
-import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R } from "../sky.js";
+import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
@@ -16,6 +16,8 @@ export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
 const SPIN = 0.12, SWIRL = 0.04;   // radians a second: a star's surface, its corona
 const NIGHT = 0.82;                // how much of a planet's colour its night side hides
+const GAS = ["#8b5cf6", "#2f9e8f", "#b4579a"], GAS_LAYERS = 18;   // the nebula's colours and how many layers of gas it has
+const CLOUD = { r: 105, grow: 12, out: 0.74, bearing: 2.55, lift: 20, gm: 4 };   // its size by notes held, how far out and where it starts, its own weak pull
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
@@ -38,11 +40,23 @@ export function cosmosLayout(data, inputs = {}) {
     const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
     return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
   });
-  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, t: 0 };
+  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, t: 0 };
   // the grid's level (under every orbit) and how far out it reaches
   const paths = bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, 48).map(p => add(p, c)); });
   L.floor = Math.min(0, ...paths.map(p => p[1])) - UNDER;
   L.span = Math.max(RING0, ...paths.map(p => Math.hypot(p[0], p[2]))) * 1.25;
+  // the notes with no links at all drift together in a cloud on a slow orbit of its own
+  const linked = new Set(data.links.filter(l => l.kind === "link" || l.kind === "moc").flatMap(l => [l.source, l.target]));
+  const alone = field.filter(f => !linked.has(f.id));
+  if (alone.length) {
+    const r = CLOUD.r + CLOUD.grow * Math.sqrt(alone.length);
+    L.cloud = { p: [0, 0, 0], r, far: L.span * CLOUD.out };
+    for (const f of alone) {
+      const h = hash(f.id), g = hash("cloud " + f.id), d = r * (0.15 + 0.65 * Math.sqrt((h % 997) / 997));
+      f.neb = { d, a: (g % 6283) / 1000, lift: (((h >>> 10) % 101) / 100 - 0.5) * 0.5 * r, dir: h % 5 ? 1 : -1 };   // a few swirl the other way
+    }
+    drift(L);
+  }
   return L;
 }
 // how far the grid dips at (x, z): the pull of every body there, the nearer and heavier the deeper. pulls [{ gm, p }]
@@ -68,10 +82,23 @@ export function noteAt(L, n) {
   const centre = bodyAt(L, n.body);
   return add(n.hold.between === false ? add(centre, pairAt(L, L.byBody.get(n.body), n.hold.anchor)) : centre, n.p);
 }
+// the cloud and the notes inside it, where they are at L.t
+function drift(L) {
+  const c = L.cloud;
+  if (!c) return;
+  const a = CLOUD.bearing + L.t * Math.sqrt(GM_CORE / c.far ** 3);
+  c.p = [Math.cos(a) * c.far, CLOUD.lift, Math.sin(a) * c.far];
+  for (const f of L.field) {
+    if (!f.neb) continue;
+    const { d, lift, dir } = f.neb, b = f.neb.a + dir * L.t * Math.sqrt(CLOUD.gm / d ** 3);
+    f.p = [c.p[0] + Math.cos(b) * d * 0.9, c.p[1] + lift, c.p[2] + Math.sin(b) * d * 0.9];
+  }
+}
 export function step(L, frames) {
   for (const b of L.bodies) advance(b, b.gm, frames);
   for (const n of L.notes) advance(n, n.gm, frames);
   L.t += frames;
+  drift(L);
 }
 // the path a body is on, as points from what it circles: one trip round
 export function orbitPath(b, points = 128) {
@@ -94,9 +121,9 @@ export const cosmos = {
     if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, fieldMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
-    let sizes = [];
+    let sizes = [], start = null;
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
     const topicOf = b => {
       const count = new Map();
@@ -232,6 +259,18 @@ export const cosmos = {
       }
       p.needsUpdate = true;
     }
+    // layers of coloured gas, scattered through a flattened ball so that turning the view shows its depth
+    function nebula(r, mine) {
+      const g = new Group();
+      for (let i = 0; i < GAS_LAYERS; i++) {
+        const h = hash("gas " + i), at = k => ((h >>> k) % 201) / 100 - 1, size = r * (0.8 + 0.7 * (((h >>> 5) % 100) / 100));
+        const puff = halo(size, GAS[i % GAS.length], mine ? 0.14 : 0.03);
+        puff.position.set(at(0) * r * 0.65, at(8) * r * 0.3, at(16) * r * 0.65);
+        g.add(puff);
+      }
+      g.userData.gas = r;
+      return g;
+    }
     function draw() {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = [];
@@ -264,16 +303,22 @@ export const cosmos = {
         return faded(mix(colourOf(n.id), "#ffffff", 0.4 * act(byId.get(n.id))), !focus || focus === n.body);
       });
       model.add(noteMesh);
-      model.add(copies(new SphereGeometry(SIZE.free * SCALE, 8, 6), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55 }), L.field, (f, i, mat) => {
+      if (L.cloud) {
+        const g = nebula(L.cloud.r * SCALE, !focus || focus === "cloud"), where = () => L.cloud.p;
+        model.add(g); moving.push({ g, at: where });
+        labels.push({ at: [0, 0, 0], where, text: "Unlinked notes", dy: -36, run: () => pick("cloud"), title: "Only Unlinked notes" });
+      }
+      fieldMesh = copies(new SphereGeometry(SIZE.free * SCALE, 8, 6), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55 }), L.field, (f, i, mat) => {
         mat.setPosition(...stage3(f.p));
-        return faded(colourOf(f.id), !focus);
-      }));
+        return faded(colourOf(f.id), !focus || (focus === "cloud" && !!f.neb));
+      });
+      model.add(fieldMesh);
       stage.scene.add(model);
       place();
       frame.labels(labels); frame.stat(stat());
       explain();
-      const b = focus && L.byBody.get(focus);
-      frame.chip(b ? `Only ${clip(title(b), 28)}` : null, () => pick(null));
+      const only = focused();
+      frame.chip(only ? `Only ${clip(only.title, 28)}` : null, () => pick(null));
       controls();
     }
     // a held note's shape where it is now: round, or drawn out towards the black hole it falls into, the nearer the longer
@@ -294,6 +339,8 @@ export const cosmos = {
       }
       L.notes.forEach((n, i) => noteMesh.setMatrixAt(i, shape(n, sizes[i], m)));
       noteMesh.instanceMatrix.needsUpdate = true;
+      L.field.forEach((f, i) => { if (f.neb) fieldMesh.setMatrixAt(i, m.makeTranslation(...stage3(f.p))); });
+      fieldMesh.instanceMatrix.needsUpdate = true;
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
     }
@@ -338,6 +385,22 @@ export const cosmos = {
         return { id: n.id, falling: !!n.hold.falling, stretch: long.length() / side.length(), toward: long.normalize().dot(to.normalize()), far };
       });
     }
+    // the cloud as drawn: its layers, how far apart they are along the line of sight, how many of its notes lie inside it,
+    // and how far it has come from where it started
+    function gas() {
+      const g = moving.map(p => p.g).find(x => x.userData.gas);
+      if (!g) return null;
+      const ahead = new Vector3(0, 0, 1).applyQuaternion(stage.camera.quaternion), at = new Vector3(), radius = g.userData.gas;
+      const deep = g.children.map(c => c.getWorldPosition(at).dot(ahead));
+      let notes = 0, inside = 0;
+      L.field.forEach((f, i) => {
+        if (!f.neb) return;
+        fieldMesh.getMatrixAt(i, m); at.setFromMatrixPosition(m);
+        notes++; if (at.distanceTo(g.position) <= radius) inside++;
+      });
+      start = start || g.position.clone();
+      return { layers: g.children.length, radius, depth: Math.max(...deep) - Math.min(...deep), notes, inside, moved: g.position.distanceTo(start) };
+    }
     // the deepest point of the grid as drawn: where it is, and how far under the level
     function dip() {
       const p = grid.geometry.getAttribute("position");
@@ -345,11 +408,17 @@ export const cosmos = {
       for (let i = 1; i < p.count; i++) if (p.getY(i) < p.getY(low)) low = i;
       return { x: p.getX(low), z: p.getZ(low), drop: L.floor * SCALE - p.getY(low) };
     }
+    // what the view is narrowed to: a body or the cloud, as { title, count }
+    function focused() {
+      if (focus === "cloud") return L.cloud && { title: "Unlinked notes", count: L.field.filter(f => f.neb).length };
+      const b = focus && L.byBody.get(focus);
+      return b ? { title: title(b), count: heldBy(b.id) } : null;
+    }
     function controls() {
-      const b = focus && L.byBody.get(focus), buttons = [];
+      const b = focus && L.byBody.get(focus), only = focused(), buttons = [];
       if (b && b.type === "star") buttons.push({ label: `Open ${clip(name(b.target), 18)}`, title: `Open ${name(b.target)}`, run: () => onOpen(b.target), wide: true });
       if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
-      frame.controls({ lines: [b ? `${title(b)}: ${plural(heldBy(b.id), "note")}` : "Pick a note to open it, a body to see only its notes"], buttons });
+      frame.controls({ lines: [only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes"], buttons });
     }
     function pick(id) { focus = id === focus ? null : id; draw(); invalidate(); }
 
@@ -360,6 +429,8 @@ export const cosmos = {
       const insights = [];
       if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
       if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
+      const alone = L.field.filter(f => f.neb);
+      if (alone.length) insights.push({ text: `${plural(alone.length, "note")} ${alone.length === 1 ? "has" : "have"} no links and ${alone.length === 1 ? "drifts" : "drift"} in the cloud.`, label: "Only these", run: () => pick("cloud") });
       if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
       const has = type => L.bodies.some(b => b.type === type);
       frame.explain({
@@ -372,6 +443,7 @@ export const cosmos = {
           has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
           has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
           { color: theme.fg, text: "dot = a note, brighter if edited lately" },
+          L.cloud && { color: GAS[0], text: "cloud = notes with no links" },
           { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
         ].filter(Boolean),
         insights,
@@ -387,7 +459,7 @@ export const cosmos = {
         ...L.field.map(f => ({ at: stage3(f.p), r: SIZE.free * SCALE * 1.4, key: { kind: "note", id: f.id, tip: `${name(f.id)} · nothing holds it` } }))],
       click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); },
       hover(key) { over = !!key; },   // the sky holds still under the pointer, so what it rests on can be pressed
-      update(next) { given = { ...given, ...next }; if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (focus && !L.byBody.has(focus)) focus = null; draw(); } },
+      update(next) { given = { ...given, ...next }; if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (!focused()) focus = null; draw(); } },
       frame() {
         for (const p of moving) {
           if (p.g.userData.facing) p.g.userData.facing.quaternion.copy(stage.camera.quaternion);
@@ -398,7 +470,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);
