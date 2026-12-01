@@ -58,6 +58,20 @@ export function makeFrame(el, t) {
     b.addEventListener("click", e => { e.stopPropagation(); run(); });
     return b;
   }
+  // on a phone the colour key folds behind a Key button: open, it would take the top quarter of the screen
+  const NARROW = 460;
+  let legendOpen = false, folded = null;
+  const keyBtn = button(headEl, { label: "Key", title: "What the colours and shapes mean", run: () => { legendOpen = !legendOpen; fold(true); } }, { alignSelf: "flex-start", display: "none" });
+  keyBtn.className = "vgv-key"; keyBtn.setAttribute("aria-expanded", "false");
+  headEl.insertBefore(keyBtn, legendEl);
+  function fold(force) {
+    const narrow = root.clientWidth > 0 && root.clientWidth < NARROW, has = legendEl.childElementCount > 0, state = [narrow, has, legendOpen].join();
+    if (!force && state === folded) return;
+    folded = state;
+    css(legendEl, { display: narrow && has && !legendOpen ? "none" : "flex" });
+    css(keyBtn, { display: narrow && has ? "inline-flex" : "none" });
+    keyBtn.setAttribute("aria-expanded", String(legendOpen));
+  }
   // where the canvas's top left is inside this overlay: a host can lay the overlay and the canvas out differently (a toolbar above one),
   // so a point projected onto the canvas is moved by this before it is drawn here
   const origin = stage => { const c = stage.canvas.getBoundingClientRect(), o = root.getBoundingClientRect(); return { x: c.left - o.left, y: c.top - o.top }; };
@@ -100,7 +114,7 @@ export function makeFrame(el, t) {
       info = next || null; legendEl.replaceChildren();
       for (const l of (info && info.legend) || []) { const it = make("span", { display: "inline-flex", alignItems: "center", gap: "5px" }, legendEl); make("i", { width: "9px", height: "9px", borderRadius: "50%", background: l.color, display: "inline-block", flex: "none" }, it); make("span", {}, it).textContent = l.text; }
       if (!info) cardOpen = false;
-      markLegend(); drawCard(); this.controls(lastControls);
+      markLegend(); fold(true); drawCard(); this.controls(lastControls);
     },
     // open or close the insights card (a view that has just produced rows shows them)
     card(open) { cardOpen = !!open && !!info; if (cardOpen) listOpen = false; drawCard(); this.controls(lastControls); },
@@ -168,6 +182,7 @@ export function makeFrame(el, t) {
     // where on the canvas the pointer rests on a thing of the picture (null: on none)
     under(point) { held = point; },
     place(stage) {
+      fold();
       const W = root.clientWidth, H = root.clientHeight, taken = [];
       const o = origin(stage);
       for (const { l, n, w, h } of pinned) {
