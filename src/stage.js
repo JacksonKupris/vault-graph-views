@@ -138,6 +138,8 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   return {
     kinds: KINDS, material: (kind, color) => KINDS[kind](color), contact: contactShade,
     get quality() { return level; }, renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
+    // where on the canvas (CSS pixels) the point the camera looks at is shown
+    aim: () => ({ x: (renderer.domElement.clientWidth || 1) / 2 - shift[0], y: (renderer.domElement.clientHeight || 1) / 2 - shift[1] }),
     // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }
     // in CSS pixels, cut to the canvas, strays left out as in fit(). null when nothing is in front of the camera.
     extent() {
