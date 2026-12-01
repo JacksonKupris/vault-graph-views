@@ -85,6 +85,16 @@ try {
   same("by day no kerb is lit", day.kerbs, 0);
   same("every town hall has its pitched roof", day.gables, await ev(`${A}.halls()`));
   same("drawing in software, no shadows are cast", day.shadows, false);
+  // textures and small things: the ground, streets and roofs show what they are made of, and the town stands in a landscape
+  same("pavements, streets, roads, roofs and halls are textured", day.bare, []);
+  ok(day.windowSheet.size >= 256 && !day.windowSheet.blocky, `windows are drawn finely and smoothed (${day.windowSheet.size}px)`);
+  ok(day.land && day.land.trees > 100 && day.land.water === 1, `woods and a lake lie around the town (${JSON.stringify(day.land)})`);
+  same("every tower has a door at its foot", day.doors, await ev(`${A}.towers()`));
+  same("each door faces out from its wall", day.doorsInside, 0);
+  ok(day.parapets > 0 && day.tanks > 0, `bare roofs have rims and water tanks (${day.parapets} rims, ${day.tanks} tanks)`);
+  ok(day.parked > 0, `cars are parked along the side streets (${day.parked})`);
+  same("each pointed or round tree has its trunk", day.trunks, day.trees);
+  ok(day.roundTrees > 0 && day.roundTrees < day.trees, `pavements mix round and pointed trees (${day.roundTrees} of ${day.trees})`);
   same("City mounts on a PC with a graphics card", await page.mount("city", { quality: "full" }, fresh), null);
   await ev(`${A}.hold()`); await page.drawn();
   const full = await lit();
@@ -95,6 +105,8 @@ try {
   const dark = await lit();
   ok(dark.glow > day.glow && dark.sun < day.sun, `at night the windows shine harder and the sun is faint (${dark.glow} against ${day.glow}; ${dark.sun} against ${day.sun})`);
   same("and at night the cars stay on the roads", [dark.carsOffRoad, dark.cars], [0, day.cars]);
+  same("the night town stands in the same landscape", dark.land, day.land);
+  ok(dark.market !== null && dark.market.blue >= dark.market.red, `its market stones are cool, not mud brown (${JSON.stringify(dark.market)})`);
   same("each district is edged in light on its four sides", dark.kerbs, await ev(`${A}.layout().pads.length * 4`));
   ok(dark.kerbTints > 1, `in its own topic's colour (${dark.kerbTints} colours)`);
   await page.shot("city-full-night");

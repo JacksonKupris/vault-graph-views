@@ -8,11 +8,13 @@
 //   inputs.selected  the host's selected note · inputs.night  true for the night look · inputs.hour  the hour the day sky shows
 //   onOpen(id)     a note · onAction("graph") when there are too few notes to build a city
 //   onAction("look", { night })  the person pressed Night or Day: the host keeps the choice and mounts the view again
-import { Mesh, InstancedMesh, BoxGeometry, CircleGeometry, ConeGeometry, SphereGeometry, MeshBasicMaterial, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial, CanvasTexture, RepeatWrapping, SRGBColorSpace, NearestFilter, Matrix4, Color } from "three";
+import { Mesh, InstancedMesh, BoxGeometry, ConeGeometry, SphereGeometry, CylinderGeometry, IcosahedronGeometry, MeshBasicMaterial, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial, CanvasTexture, RepeatWrapping, SRGBColorSpace, NearestFilter, Matrix4, Color } from "three";
 import { importanceOf, activityOf, staleOf, special, hash } from "../notes.js";
 import { districtsOf, gridDims, scatter, fromMiddle } from "../districts.js";
 import { plural, clip } from "../text.js";
 import { sparks } from "../models/parts.js";
+import { surface } from "../surfaces.js";
+import { landscape } from "../terrain.js";
 
 export const PITCH = 2.4;
 // how a note's tower is lit: 0 dark (stale), 1 dim, 2 busy
@@ -89,19 +91,23 @@ export function cityLayout(data, { now = Date.now() } = {}) {
 // `colour` is the wall and its panes, `shine` only the lit windows, `gloss` how rough each part is (glass catches the sky)
 function windows(lit, sheet) {
   const sheetOf = (ground, pane) => {
-    const c = document.createElement("canvas"); c.width = c.height = 128;
-    const g = c.getContext("2d"); g.fillStyle = ground; g.fillRect(0, 0, 128, 128);
+    const c = document.createElement("canvas"); c.width = c.height = 256;
+    const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = ground;   // laid out on 128, painted at 256 g.fillRect(0, 0, 128, 128);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
       const h = (hash(`${lit}:${x}:${y}`) % 1000) / 1000, on = h < lit;
       pane(g, on, h, x, y);
     }
-    const t = new CanvasTexture(c); t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = NearestFilter;
+    const t = new CanvasTexture(c); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8;
     return t;
   };
   const glass = (g, x, y) => g.fillRect(x * 16 + 3, y * 16 + 3, 10, 11), shade = (h) => 0.55 + 0.45 * (h / lit);
   const colour = sheetOf(sheet.wall, (g, on, h, x, y) => {
     g.fillStyle = on ? sheet.lit[(x + y * 3) % sheet.lit.length] : sheet.pane; g.globalAlpha = on ? shade(h) : 0.75; glass(g, x, y);
     g.globalAlpha = 0.28; g.fillStyle = "#000"; g.fillRect(x * 16 + 3, y * 16 + 2, 10, 1); g.fillStyle = "#fff"; g.fillRect(x * 16 + 2, y * 16 + 14, 12, 1);   // the reveal above and the sill below
+    // the frame in the wall's own shade, the ledge between floors, and the grain of the wall
+    g.globalAlpha = 0.85; g.fillStyle = sheet.wall; g.fillRect(x * 16 + 7.6, y * 16 + 3, 0.8, 11); g.fillRect(x * 16 + 3, y * 16 + 6.6, 10, 0.8);
+    g.globalAlpha = 0.16; g.fillStyle = "#000"; g.fillRect(x * 16, y * 16, 16, 0.8); g.globalAlpha = 0.4; g.fillStyle = "#fff"; g.fillRect(x * 16, y * 16 + 0.8, 16, 0.5);
+    for (let k = 0; k < 5; k++) { const speck = hash(`wall:${x}:${y}:${k}`); g.globalAlpha = 0.07; g.fillStyle = k % 2 ? "#000" : "#fff"; g.fillRect(x * 16 + (speck % 15), y * 16 + (k % 2 ? 1.6 : 14.8), 1, 1); }
   });
   const shine = sheetOf("#000", (g, on, h, x, y) => { if (!on) return; g.globalAlpha = shade(h); g.fillStyle = sheet.lit[(x + y * 3) % sheet.lit.length]; glass(g, x, y); });
   const gloss = sheetOf("#e8e8e8", (g, on, h, x, y) => { g.fillStyle = on ? "#808080" : "#202020"; glass(g, x, y); });
@@ -111,13 +117,14 @@ function windows(lit, sheet) {
 const mix = (a, b, f) => new Color(a).lerp(new Color(b), f);
 
 // A look is only colour and light. The words, buildings, halls and cranes are the same by day and by night.
+const PAINTS = ["#e5e7eb", "#475569", "#b91c1c", "#1d4ed8", "#0f766e"];   // parked cars
 const SPIRE = 2.4, HALL = "#e5e7eb", CRANE = "#facc15", GREY = "#5e626d", NIGHT_STALE = "#6b7280";
 const DAY = {
   night: false,
   stage: { fog: [55, 170], ambient: 0.45, lit: true, sun: 2.7, around: 0.5, glow: { strength: 0.3, radius: 0.4, threshold: 0.85 } },
   shine: 0.3, road: "#3a3d46", paint: "#c9ccd4",
-  // the colour of the sky's glow at an hour of the day (night, dawn, day, dusk), and of the open ground
-  sky: h => (h < 5 || h >= 21 ? "#4f5fc4" : h < 8 ? "#f9a8d4" : h < 17 ? "#7dd3fc" : "#fb923c"), ground: "#6b8f71",
+  // the colour of the sky's glow at an hour of the day (night, dawn, day, dusk), and how far the land sinks into the theme behind it
+  sky: h => (h < 5 || h >= 21 ? "#4f5fc4" : h < 8 ? "#f9a8d4" : h < 17 ? "#7dd3fc" : "#fb923c"), land: { dim: 0.75, light: 0.15 }, cobble: "#c2b8a3", door: "#4a3428",
   // the sheet is multiplied by the building's colour: a pale wall takes the topic's colour, a pane stays dark, a lit window warm
   sheet: { wall: "#d9dbe3", pane: "#3d4352", lit: ["#ffd977", "#ffe9a8", "#ffc94d"] },
   windows: "#ffd977", stale: { color: GREY, word: "grey" }, beacon: { color: "#ef4444", name: "red" }, stall: "#a8a29e", arc: "#ffd977", lamp: "#ffe2a0", glow: "#fff2b0",
@@ -128,7 +135,7 @@ const DAY = {
 const NIGHT = {
   night: true,
   stage: { fog: [55, 170], ambient: 0.55, lit: true, sun: 0.45, around: 0.25, glow: { strength: 0.55, radius: 0.55, threshold: 0.62 } },
-  shine: 1.1, road: "#15151f", paint: "#4b4b66",
+  shine: 1.1, road: "#15151f", paint: "#4b4b66", land: { dim: 0.85, light: 0.85 }, cobble: "#3b4264", door: "#b98a45",
   sheet: { wall: "#2a2a36", pane: "#3a3a4a", lit: ["#22d3ee", "#f472b6", "#facc15", "#a5f3fc"] },
   windows: "#22d3ee", stale: { color: NIGHT_STALE, word: "dark" }, beacon: { color: "#fb7185", name: "pink" }, stall: "#facc15", arc: "#22d3ee", lamp: "#ff9be0", glow: "#e0f2fe",
   wall: (c, level) => mix(c, "#ffffff", level === 0 ? 0.55 : 0.3).multiplyScalar(level === 0 ? 0.5 : 1),
@@ -165,21 +172,22 @@ export const city = {
     // a look with a sky stands under the hour's sky on open ground that fades into its haze (kept near the theme's background, so the frame's text still reads)
     const hour = typeof inputs.hour === "number" ? inputs.hour : new Date().getHours(), night = hour < 5 || hour >= 21;
     const darkTheme = new Color(theme.bg).getHSL({}).l < 0.5, glow = look.sky ? look.sky(hour) : null;
-    let ground = null;
+    const dim = c => (darkTheme ? mix(c, theme.bg, 0.45) : new Color(c));
     // a look with a bloom but no sky still needs a dark backdrop, or tone mapping lifts the background to grey
     if (!glow && look.stage.glow) stage.sky({ top: "#04060c", haze: "#0e121c" });
     if (glow) {
       stage.sky({ top: mix(theme.bg, glow, darkTheme ? 0 : 0.3), haze: mix(theme.bg, glow, darkTheme ? 0.025 : 0.1), stars: night && darkTheme ? 160 : 0 });
-      ground = add(new Mesh(new CircleGeometry(Math.max(L.bounds.x[1] - L.bounds.x[0], L.bounds.z[1] - L.bounds.z[0], 24) * 4, 48).rotateX(-Math.PI / 2), stage.material("matte", mix(look.ground, theme.bg, darkTheme ? 0.94 : 0.45))));
-      ground.position.set((L.bounds.x[0] + L.bounds.x[1]) / 2, -0.16, L.front); ground.userData.backdrop = true;
     }
+    // the town stands in the shared landscape, sunk towards the sky behind it so the frame's text still reads
+    const land = landscape(stage, { core: { x: [L.bounds.x[0] - 1.5, L.bounds.x[1] + 1.5], z: [L.bounds.z[0] - 1.5, L.bounds.z[1] + 1] }, base: glow ? theme.bg : "#0e121c", dim: darkTheme ? look.land.dim : look.land.light });
+    add(land.group);
 
     // the districts' streets: a dark pad tinted with the topic's colour, and the street of stalls in front
     const solid = () => stage.material("matte", "#ffffff");   // lit, taking each instance's colour
-    const pads = add(new InstancedMesh(new BoxGeometry(1, 0.1, 1), solid(), L.pads.length));
+    const pads = add(new InstancedMesh(new BoxGeometry(1, 0.1, 1), surface(solid(), "paving"), L.pads.length));
     L.pads.forEach((p, i) => { pads.setMatrixAt(i, m4.makeScale(p.w, 1, p.deep).setPosition(p.x, -0.05, p.z)); pads.setColorAt(i, mix(theme.palette[L.districts[p.d].cluster % theme.palette.length], theme.bg, look.tint)); });
     const market = L.market || { x: 0, z: L.front, w: 0, deep: 0 };
-    const street = add(new Mesh(new BoxGeometry(1, 0.1, 1), stage.material("matte", mix(look.stall, theme.bg, 0.8))));
+    const street = add(new Mesh(new BoxGeometry(1, 0.1, 1), surface(stage.material("matte", dim(look.cobble)), "cobble")));
     street.scale.set(market.w, 1, market.deep); street.position.set(market.x, -0.06, market.z); street.visible = !!L.market;
     // the lit kerbs of the night town: a strip along each side of a district
     const kerbAt = look.kerb ? L.pads.flatMap(p => [[p.x, p.z - p.deep / 2, p.w, 0.14, p.d], [p.x, p.z + p.deep / 2, p.w, 0.14, p.d], [p.x - p.w / 2, p.z, 0.14, p.deep, p.d], [p.x + p.w / 2, p.z, 0.14, p.deep, p.d]]) : [];
@@ -197,14 +205,13 @@ export const city = {
         for (let o = -hz + 0.4; o < hz; o += 1.2) dash.push([p.x + side * hx, p.z + o, 0.06, 0.5]);
       }
     }
-    const flat = (list, y, colour) => {
-      const mesh = add(new InstancedMesh(new BoxGeometry(1, 0.04, 1), stage.material("matte", colour), Math.max(list.length, 1)));
+    const flat = (list, y, colour, kind) => {
+      const paint = stage.material("matte", colour), mesh = add(new InstancedMesh(new BoxGeometry(1, 0.04, 1), kind ? surface(paint, kind) : paint, Math.max(list.length, 1)));
       list.forEach(([x, z, sx, sz], i) => mesh.setMatrixAt(i, m4.makeScale(sx, 1, sz).setPosition(x, y, z)));
       mesh.count = list.length; mesh.frustumCulled = false; mesh.userData.backdrop = true;
       return mesh;
     };
-    const dim = c => (darkTheme ? mix(c, theme.bg, 0.45) : new Color(c));
-    const roads = flat(roadAt, -0.1, dim(look.road)), marks = flat(dash, -0.075, dim(look.paint));
+    const roads = flat(roadAt, -0.1, dim(look.road), "asphalt"), marks = flat(dash, -0.075, dim(look.paint));
     const feet = add(stage.contact(T.map(t => ({ x: t.x, z: t.z, w: t.w, d: t.w })), { y: 0.012, spread: 2.1, strength: 0.45 }));
 
     // one mesh a lit level: the walls of every tower of that level, windows tiled by the tower's size, tinted by its district
@@ -230,7 +237,7 @@ export const city = {
       return { list, geo, mesh };
     });
     // each tower's top (a stall is one low box): one flat box each, in the district's neon
-    const roofs = add(new InstancedMesh(new BoxGeometry(1, 1, 1), solid(), T.length));
+    const roofs = add(new InstancedMesh(new BoxGeometry(1, 1, 1), surface(solid(), "gravel", { strength: 0.75 }), T.length));
     roofs.frustumCulled = false;
     const tasks = T.filter(t => t.n.tasks > 0), beacons = add(new InstancedMesh(new SphereGeometry(1, 10, 8), stage.material("light", look.beacon.color), Math.max(tasks.length, 1)));
     beacons.count = tasks.length; beacons.frustumCulled = false;
@@ -238,7 +245,7 @@ export const city = {
     const crownOf = t => (t.kind === "tower" && t.h > 4 ? Math.min(1.4, t.h * 0.12) : 0);
     tasks.forEach((t, i) => beacons.setMatrixAt(i, m4.makeScale(0.28, 0.28, 0.28).setPosition(t.x, t.h + crownOf(t) + (t.kind === "stall" ? 0.75 : 0.35), t.z)));
     const crowned = T.filter(t => crownOf(t) > 0);
-    const crowns = add(new InstancedMesh(new BoxGeometry(1, 1, 1), solid(), Math.max(crowned.length, 1)));
+    const crowns = add(new InstancedMesh(new BoxGeometry(1, 1, 1), surface(solid(), "plaster"), Math.max(crowned.length, 1)));
     crowns.count = crowned.length; crowns.frustumCulled = false;
     crowned.forEach((t, i) => { const c = crownOf(t); crowns.setMatrixAt(i, m4.makeScale(t.w * 0.66, c, t.w * 0.66).setPosition(t.x, t.h + 0.12 + c / 2, t.z)); crowns.setColorAt(i, look.wall(neon(t), t.level).multiplyScalar(0.7)); });
     const marked = L.landmarks.map(id => byId.get(id)), masts = crowned.filter(t => hash(t.n.id) % 3 === 0 && !marked.includes(t));
@@ -259,19 +266,61 @@ export const city = {
     }));
     const carMesh = add(new InstancedMesh(new BoxGeometry(0.62, 0.22, 0.3), stage.material(look.night ? "light" : "matte", "#ffffff"), Math.max(cars.length, 1)));
     carMesh.count = cars.length; carMesh.frustumCulled = false; cars.forEach((c, i) => carMesh.setColorAt(i, new Color(c.c)));
+    // some stand parked along the side streets, which the moving ones leave free
+    const parked = L.pads.flatMap((p, n) => [-1, 1].flatMap(side => {
+      const spots = [];
+      for (let z = -p.deep / 2 + 0.8; z <= p.deep / 2 - 0.8; z += 0.9) {
+        const [u, v] = scatter(`park:${L.districts[n].cluster}:${side}:${z.toFixed(1)}`);
+        if (u < 0.32 || (side === 1 && !spots.length)) spots.push({ x: p.x + side * (p.w / 2 + 0.27), z: p.z + z, c: PAINTS[Math.floor(v * PAINTS.length) % PAINTS.length] });
+      }
+      return spots;
+    }));
+    const parkMesh = add(new InstancedMesh(new BoxGeometry(0.3, 0.2, 0.62), solid(), Math.max(parked.length, 1)));
+    parkMesh.count = parked.length; parkMesh.frustumCulled = false; parkMesh.userData.backdrop = true;
+    parked.forEach((c, i) => { parkMesh.setMatrixAt(i, m4.makeTranslation(c.x, 0.04, c.z)); parkMesh.setColorAt(i, dim(c.c)); });
+    // the cabs: the moving cars' first, then the parked ones', turned their way
+    const cabs = add(new InstancedMesh(new BoxGeometry(0.3, 0.14, 0.26), stage.material("glass", "#9fb8d0"), Math.max(cars.length + parked.length, 1)));
+    cabs.count = cars.length + parked.length; cabs.frustumCulled = false; cabs.userData.backdrop = true;
+    const turned = new Matrix4().makeRotationY(Math.PI / 2);
+    parked.forEach((c, i) => cabs.setMatrixAt(cars.length + i, m4.copy(turned).setPosition(c.x, 0.2, c.z)));
     const arcs = add(new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: look.arc, transparent: true, opacity: 0.9 }))); arcs.frustumCulled = false;
 
     // a crane on each of the newest towers and a flag over each town hall: thin boxes in one mesh
-    const cranes = L.fresh.map(id => byId.get(id)), halls = T.filter(t => t.kind === "hall"), bars = [];
+    const cranes = L.fresh.map(id => byId.get(id)), halls = T.filter(t => t.kind === "hall"), bars = [], small = [];   // small things are backdrop: they never move the camera
     for (const t of cranes) bars.push([t.x + t.w / 2, t.h + 0.8, t.z + t.w / 2, 0.09, 1.6, 0.09, CRANE], [t.x + t.w / 2 - 0.45, t.h + 1.55, t.z + t.w / 2, 1.5, 0.09, 0.09, CRANE]);
     for (const t of halls) bars.push([t.x, t.h + 0.7, t.z, 0.07, 1.4, 0.07, "#94a3b8"], [t.x + 0.32, t.h + 1.2, t.z, 0.6, 0.36, 0.05, theme.palette[L.districts[t.d].cluster % theme.palette.length]]);
-    // plant on the roofs that carry no crown, so no tower ends in a bare lid
-    for (const t of T) if (t.kind === "tower" && !crownOf(t)) { const [u, v] = scatter(`roof:${t.n.id}`); bars.push([t.x + (u - 0.5) * t.w * 0.4, t.h + 0.24, t.z + (v - 0.5) * t.w * 0.4, t.w * 0.3, 0.24, t.w * 0.24, "#8b92a3"]); }
-    const extras = add(new InstancedMesh(new BoxGeometry(1, 1, 1), solid(), Math.max(bars.length, 1)));
-    extras.count = bars.length; extras.frustumCulled = false;
-    bars.forEach(([x, y, z, sx, sy, sz, c], i) => { extras.setMatrixAt(i, m4.makeScale(sx, sy, sz).setPosition(x, y, z)); extras.setColorAt(i, new Color(c)); });
+    // a rim round each roof that carries no crown, and on it a water tank or some plant, so no tower ends in a bare lid
+    const bare = T.filter(t => t.kind === "tower" && !crownOf(t));
+    const free = bare.filter(t => !(t.n.tasks > 0) && !marked.includes(t)), tanked = free.filter((t, i) => i === 0 || hash(`tank:${t.n.id}`) % 4 === 0);
+    const rims = add(new InstancedMesh(new BoxGeometry(1, 1, 1), surface(solid(), "plaster"), Math.max(bare.length * 4, 1)));
+    rims.count = bare.length * 4; rims.frustumCulled = false; rims.userData.backdrop = true;
+    bare.forEach((t, i) => {
+      const e = t.w * 0.52 - 0.035, long = t.w * 1.04;
+      [[0, -e, long, 0.07], [0, e, long, 0.07], [-e, 0, 0.07, long], [e, 0, 0.07, long]].forEach(([x, z, sx, sz], k) => rims.setMatrixAt(i * 4 + k, m4.makeScale(sx, 0.12, sz).setPosition(t.x + x, t.h + 0.17, t.z + z)));
+    });
+    const tanks = add(new InstancedMesh(new CylinderGeometry(0.5, 0.5, 1, 10), stage.material("metal", "#b7bcc6"), Math.max(tanked.length, 1)));
+    tanks.count = tanked.length; tanks.frustumCulled = false; tanks.userData.backdrop = true;
+    tanked.forEach((t, i) => { tanks.setMatrixAt(i, m4.makeScale(t.w * 0.42, 0.34, t.w * 0.42).setPosition(t.x, t.h + 0.47, t.z)); for (const side of [-1, 1]) small.push([t.x + side * t.w * 0.14, t.h + 0.21, t.z, 0.05, 0.2, 0.05, "#6b7280"]); });
+    for (const t of bare) if (!tanked.includes(t)) { const [u, v] = scatter(`roof:${t.n.id}`); bars.push([t.x + (u - 0.5) * t.w * 0.4, t.h + 0.24, t.z + (v - 0.5) * t.w * 0.4, t.w * 0.3, 0.24, t.w * 0.24, "#8b92a3"]); }
+    // street lamps along each district's edge: a post here, its glow below
+    const lamps = [], LAMP = 4.8;
+    for (const p of L.pads) for (let k = 0; k <= Math.floor(p.w / LAMP); k++) { const o = -p.w / 2 + 0.3 + k * LAMP; lamps.push([p.x + o, 0.5, p.z - p.deep / 2 + 0.3], [p.x + o, 0.5, p.z + p.deep / 2 - 0.3]); }
+    for (const [x, , z] of lamps) small.push([x, 0.24, z, 0.05, 0.48, 0.05, "#4b5563"]);
+    // a door at the foot of every tower, in the wall that faces the opening view
+    const doored = T.filter(t => t.kind === "tower"), doors = add(new InstancedMesh(new BoxGeometry(1, 1, 1), stage.material(look.night ? "light" : "matte", look.door), Math.max(doored.length, 1)));
+    doors.count = doored.length; doors.frustumCulled = false; doors.userData.backdrop = true;
+    const doorAt = doored.map(t => [t.x, 0.23, t.z + t.w / 2 + 0.02]);
+    doorAt.forEach((at, i) => doors.setMatrixAt(i, m4.makeScale(doored[i].w * 0.24, 0.46, 0.04).setPosition(...at)));
+    const boxes = list => {
+      const mesh = add(new InstancedMesh(new BoxGeometry(1, 1, 1), solid(), Math.max(list.length, 1)));
+      mesh.count = list.length; mesh.frustumCulled = false;
+      list.forEach(([x, y, z, sx, sy, sz, c], i) => { mesh.setMatrixAt(i, m4.makeScale(sx, sy, sz).setPosition(x, y, z)); mesh.setColorAt(i, new Color(c)); });
+      return mesh;
+    };
+    const extras = boxes(bars), posts = boxes(small);
+    posts.userData.backdrop = true;
     // a pitched roof on each town hall
-    const gables = add(new InstancedMesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), solid(), Math.max(halls.length, 1)));
+    const gables = add(new InstancedMesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), surface(solid(), "paving", { units: 0.9 }), Math.max(halls.length, 1)));
     gables.count = halls.length; gables.frustumCulled = false;
     halls.forEach((t, i) => { gables.setMatrixAt(i, m4.makeScale(t.w * 1.12, 0.5, t.w * 1.12).setPosition(t.x, t.h + 0.25, t.z)); gables.setColorAt(i, new Color(HALL).multiplyScalar(0.75)); });
     // trees along the inside of each pavement, wherever no building stands
@@ -285,9 +334,17 @@ export const city = {
         if (u > 0.4 && !inside(x, z)) treeAt.push([x, z, 0.75 + v * 0.5]);
       }
     }
-    const trees = add(new InstancedMesh(new ConeGeometry(0.26, 0.7, 7), solid(), Math.max(treeAt.length, 1)));
-    trees.count = treeAt.length; trees.frustumCulled = false; trees.userData.backdrop = false;
-    treeAt.forEach(([x, z, k], i) => { trees.setMatrixAt(i, m4.makeScale(k, k, k).setPosition(x, 0.35 * k, z)); trees.setColorAt(i, mix(i % 3 ? "#4f8f5b" : "#6da34d", theme.bg, darkTheme ? 0.18 : 0)); });
+    const roundAt = treeAt.filter((_, i) => scatter(`kind:${i}`)[0] > 0.55), pointAt = treeAt.filter(p => !roundAt.includes(p));
+    const stand = (list, geometry, material, up, colours) => {
+      const mesh = add(new InstancedMesh(geometry, material, Math.max(list.length, 1)));
+      mesh.count = list.length; mesh.frustumCulled = false;
+      list.forEach(([x, z, k], i) => { mesh.setMatrixAt(i, m4.makeScale(k, k, k).setPosition(x, up * k, z)); if (colours) mesh.setColorAt(i, mix(colours[i % colours.length], theme.bg, darkTheme ? 0.18 : 0)); });
+      return mesh;
+    };
+    const trunks = stand(treeAt, new CylinderGeometry(0.05, 0.07, 0.3, 5), stage.material("matte", dim("#7a5a40")), 0.15);
+    trunks.userData.backdrop = true;
+    const pines = stand(pointAt, new ConeGeometry(0.26, 0.62, 8), solid(), 0.54, ["#3f7f52", "#4f8f5b", "#356b48"]);
+    const rounds = stand(roundAt, new IcosahedronGeometry(0.27, 1), solid(), 0.47, ["#6da34d", "#82b366", "#5c9448"]);
     const tallest = T.filter(t => t.kind === "tower").sort((a, b) => b.h - a.h)[0] || null;
 
     let selected = inputs.selected && byId.has(inputs.selected) ? inputs.selected : null, hovered = null, only = null, held = reduced;
@@ -311,6 +368,8 @@ export const city = {
         roofs.setMatrixAt(i, m4.makeScale(w, stall ? t.h : 0.12, w).setPosition(t.x, stall ? t.h / 2 : t.h + 0.06, t.z));
         roofs.setColorAt(i, mix(neon(t), theme.bg, showing(t) ? (t.level === 0 ? 0.55 : 0) : 0.85));
       });
+      bare.forEach((t, i) => { const c = look.wall(neon(t), t.level).multiplyScalar(showing(t) ? 0.85 : 0.18); for (let k = 0; k < 4; k++) rims.setColorAt(i * 4 + k, c); });
+      if (rims.instanceColor) rims.instanceColor.needsUpdate = true;
       roofs.instanceMatrix.needsUpdate = true; roofs.instanceColor.needsUpdate = true;
       const pts = [];
       if (f) {
@@ -348,15 +407,13 @@ export const city = {
     const started = performance.now();
     const carAt = (c, t) => [c.pad.x + ((((c.u + c.v * t) % 1) + 1) % 1 - 0.5) * c.pad.w, c.y, c.pad.z + c.z];
     const onRoad = ([x, y, z]) => y < 0.5 && L.pads.some(p => Math.abs(x - p.x) <= p.w / 2 + 1.1 && Math.abs(Math.abs(z - p.z) - (p.deep / 2 + 0.55)) <= 0.55);
-    // street lamps along each district's edge, and a glow riding each car
-    const lamps = [], LAMP = 4.8;
-    for (const p of L.pads) for (let k = 0; k <= Math.floor(p.w / LAMP); k++) { const o = -p.w / 2 + 0.3 + k * LAMP; lamps.push([p.x + o, 0.5, p.z - p.deep / 2 + 0.3], [p.x + o, 0.5, p.z + p.deep / 2 - 0.3]); }
+    // the lamps shine, and a glow rides each car
     const lampGlow = sparks(lamps.length, i => lamps[i], { size: 3, color: look.lamp, opacity: 0.8 }); add(lampGlow.object);
     const carGlow = sparks(cars.length, (i, t) => carAt(cars[i], t), { size: 3.5, color: look.glow, opacity: 0.9 }); add(carGlow.object);
     const drive = t => {
       carGlow.tick(t);
-      cars.forEach((c, i) => carMesh.setMatrixAt(i, m4.makeTranslation(...carAt(c, t))));
-      carMesh.instanceMatrix.needsUpdate = true; if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
+      cars.forEach((c, i) => { const [x, y, z] = carAt(c, t); carMesh.setMatrixAt(i, m4.makeTranslation(x, y, z)); cabs.setMatrixAt(i, m4.makeTranslation(x, y + 0.17, z)); });
+      carMesh.instanceMatrix.needsUpdate = cabs.instanceMatrix.needsUpdate = true; if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
     };
     drive(0);
     let timer = 0;
@@ -370,13 +427,13 @@ export const city = {
       stat,
       today: () => (worst && worst[0] ? { text: `Darkest district: ${L.districts[worst[1]].name} · ${plural(worst[0], "stale note")}`, label: "Go there", run: () => goTo(worst[1]) } : null),
       api: { surfaces: () => {
-        const solids = [pads, street, roads, marks, trees, gables, spires, awnings, ...(ground ? [ground] : []), roofs, crowns, mastMesh, extras, ...parts.map(p => p.mesh)];
+        const solids = [pads, street, roads, marks, trunks, pines, rounds, gables, spires, awnings, rims, tanks, parkMesh, cabs, ...land.group.children, roofs, crowns, mastMesh, extras, posts, ...parts.map(p => p.mesh)];
         let inward = 0;
         for (const p of parts) {
           const at = p.geo.getAttribute("position"), n = p.geo.getAttribute("normal");
           for (let v = 0; v < at.count; v += 4) { const t = p.list[Math.floor(v / 16)]; if (((at.getX(v) + at.getX(v + 1)) / 2 - t.x) * n.getX(v) + ((at.getZ(v) + at.getZ(v + 1)) / 2 - t.z) * n.getZ(v) <= 0) inward++; }
         }
-        return { spires: spires.count, awnings: awnings.count, kerbs: kerbs.count, kerbTints: new Set(kerbAt.map(k => kerbColour(k[4]).getHexString())).size, cars: cars.length, carsOffRoad: cars.filter(c => !onRoad(carAt(c, 0))).length, trees: trees.count, treesInside: treeAt.filter(([x, z]) => T.some(t => Math.abs(x - t.x) < t.w / 2 && Math.abs(z - t.z) < t.w / 2)).length, gables: gables.count, flat: solids.filter(o => !o.material.isMeshStandardMaterial).map(o => o.material.type), inward, glow: parts[0].mesh.material.emissiveIntensity, feet: feet.count, roads: roads.count, shadows: stage.renderer.shadowMap.enabled, casting: parts.every(p => p.mesh.castShadow), sun: look.stage.sun };
+        return { spires: spires.count, awnings: awnings.count, kerbs: kerbs.count, kerbTints: new Set(kerbAt.map(k => kerbColour(k[4]).getHexString())).size, cars: cars.length, carsOffRoad: cars.filter(c => !onRoad(carAt(c, 0))).length, bare: [["pavements", pads], ["market", street], ["roads", roads], ["roofs", roofs], ["crowns", crowns], ["halls", gables]].filter(([, o]) => !o.material.userData.surface).map(([n]) => n), windowSheet: { size: parts[0].mesh.material.map.image.width, blocky: parts[0].mesh.material.map.magFilter === NearestFilter }, land: land.counts, market: L.market ? { red: +street.material.color.r.toFixed(3), blue: +street.material.color.b.toFixed(3) } : null, doors: doors.count, doorsInside: doorAt.filter((at, i) => at[2] - doored[i].z <= doored[i].w / 2).length, parapets: rims.count / 4, tanks: tanks.count, parked: parked.length, trunks: trunks.count, roundTrees: rounds.count, trees: pines.count + rounds.count, treesInside: treeAt.filter(([x, z]) => T.some(t => Math.abs(x - t.x) < t.w / 2 && Math.abs(z - t.z) < t.w / 2)).length, gables: gables.count, flat: solids.filter(o => !o.material.isMeshStandardMaterial).map(o => o.material.type), inward, glow: parts[0].mesh.material.emissiveIntensity, feet: feet.count, roads: roads.count, shadows: stage.renderer.shadowMap.enabled, casting: parts.every(p => p.mesh.castShadow), sun: look.stage.sun };
       }, night: () => look.night, back: () => stage.camera.position.distanceTo(stage.centre), sky: () => (glow ? { hour, glow, stars: night && darkTheme } : null), layout: () => L, selected: () => selected, district: () => (only == null ? null : L.districts[only].cluster), hold() { held = true; beacons.visible = true; invalidate(); }, towers: () => T.filter(t => t.kind === "tower").length, stalls: () => stalls.length, dark: () => dark.length, halls: () => halls.length, cranes: () => cranes.length, tallest: () => (tallest ? tallest.n.id : null) },
       dispose() { held = true; clearTimeout(timer); for (const o of [feet, ...parts.map(p => p.mesh)]) for (const sheet of [o.material.map, o.material.emissiveMap, o.material.roughnessMap]) if (sheet) sheet.dispose(); },
     };
