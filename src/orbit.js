@@ -1,5 +1,6 @@
 // Turning and zooming, one copy for every scene: drag turns, the wheel or a two-finger pinch zooms, and a press that
 // didn't move is a click. The scene says where it opens (yaw, pitch, dist) and how far the zoom goes (min, max).
+// The wheel zooms by how far it was turned (a trackpad sends many small steps); on a flat picture it zooms to the pointer.
 // minPitch (default 0.3 rad, about 17 degrees) keeps the camera above the scene: dragged edge-on, a layered scene collapses to a line.
 // A scene that is a model to turn in the hand (the Cas9 model) sets it to -1.4.
 // Every scene is flat or in 3D, and tilt() goes between them. Flat looks straight down with the compass upright: a drag
@@ -8,6 +9,12 @@
 //   onChange()      the view moved: draw again
 //   onClick(x, y)   client coordinates of a press that wasn't a drag
 //   onHover(x, y)   a mouse moving with no button down
+// what one wheel event multiplies the distance by: a mouse notch (100 pixels) is 8%, and no single event is more
+const PER_PIXEL = Math.log(1.08) / 100;
+function zoomBy(e) {
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 10 : 1);   // Control: a trackpad pinch
+  return Math.exp(Math.max(-100, Math.min(100, pixels)) * PER_PIXEL);
+}
 export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, max = 110, minPitch = 0.3, maxPitch = 1.4, pan = false, onChange, onClick, onHover }) {
   const cv = stage.canvas, s = { yaw, pitch, dist, x: 0, z: 0 }, down = new Map();
   const DOWN = 1.55, TILTED = 0.75;   // DOWN: as near straight down as keeps the compass steady
@@ -18,9 +25,11 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
   let moved = false, start = null, gap = 0;
   cv.style.touchAction = "none";
   const clamp = d => Math.max(min, Math.min(max, d)), level = p => Math.max(minPitch, Math.min(maxPitch, p)), reach = v => Math.max(-0.7, Math.min(0.7, v));
-  // a drag of the finger slides the scene with it: the point looked at moves the other way across the ground, as a share of the distance
+  // how far one pixel is across the ground, as a share of the distance
+  const pixel = () => (2 * Math.tan(25 * Math.PI / 180)) / (cv.clientHeight || 300);
+  // a drag of the finger slides the scene with it: the point looked at moves the other way across the ground
   const slide = (dx, dy) => {
-    const k = (2 * Math.tan(25 * Math.PI / 180)) / (cv.clientHeight || 300);
+    const k = pixel();
     s.x = reach(s.x - (Math.cos(s.yaw) * dx + Math.sin(s.yaw) * dy) * k);
     s.z = reach(s.z + (Math.sin(s.yaw) * dx - Math.cos(s.yaw) * dy) * k);
   };
@@ -38,7 +47,8 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       if (down.size === 2) { const g = spread(); if (gap > 0 && g > 0) { s.dist = clamp((s.dist * gap) / g); turned = true; onChange(); } gap = g; return; }
-      if (!moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 4) moved = true;
+      // a finger shakes more than a mouse, so it may wander further before the press counts as a drag
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) > (e.pointerType === "touch" ? 10 : 3)) moved = true;
       if (!moved) return;
       turned = true;
       if (!lifted) slide(dx, dy);
@@ -47,10 +57,22 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
     },
     pointerup(e) {
       if (!down.delete(e.pointerId)) return;
-      if (!moved && !down.size && onClick) onClick(e.clientX, e.clientY);
+      if (!moved && !down.size && !e.button && onClick) onClick(e.clientX, e.clientY);   // not a right or middle click
     },
     pointercancel(e) { down.delete(e.pointerId); },
-    wheel(e) { e.preventDefault(); turned = true; s.dist = clamp(s.dist * (1 + Math.sign(e.deltaY) * 0.08)); onChange(); },
+    wheel(e) {
+      e.preventDefault(); turned = true;
+      const was = s.dist;
+      s.dist = clamp(was * zoomBy(e));
+      if (!lifted && s.dist !== was) hold(e, was);
+      onChange();
+    },
+  };
+  // a flat picture keeps the place under the pointer where it is: slid by what the new distance would have moved it
+  const hold = (e, was) => {
+    const box = cv.getBoundingClientRect(), aim = stage.aim(), dx = e.clientX - box.left - aim.x, dy = e.clientY - box.top - aim.y;
+    const r = was / s.dist, by = (r - 1) * pixel(), x = s.x * r + (Math.cos(s.yaw) * dx + Math.sin(s.yaw) * dy) * by, z = s.z * r + (-Math.sin(s.yaw) * dx + Math.cos(s.yaw) * dy) * by;
+    s.x = reach(x); s.z = reach(z);
   };
   for (const [name, fn] of Object.entries(on)) cv.addEventListener(name, fn, { passive: name !== "wheel" });
   return {
