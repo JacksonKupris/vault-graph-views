@@ -10,6 +10,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { LEVELS, qualityOf, gpuName } from "./quality.js";
 
 const WIDE = 50, LONG = 9;
 const NEAR = 1.12;   // how much wider than the bulk the whole model may be and still be framed entire   // the camera's angle of view, in degrees
@@ -25,9 +26,10 @@ ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.re
     color *= shown / peak;
     return mix( color, vec3( shown ), 1.0 - 1.0 / ( 0.15 * max( peak - 1.0, 0.0 ) + 1.0 ) );
   }`);
-export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false } = {}) {
-  const renderer = new WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
+export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false, quality = null } = {}) {
+  const level = quality || qualityOf({ gpu: gpuName(), phone: !!globalThis.matchMedia?.("(pointer: coarse)").matches }), afford = LEVELS[level];
+  const renderer = new WebGLRenderer({ antialias: afford.samples > 0 });
+  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, afford.ratio));
   renderer.setClearColor(new Color(t.bg));
   el.appendChild(renderer.domElement);
   if (glow) renderer.toneMapping = CustomToneMapping;
@@ -49,7 +51,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   let composer = null;
   if (glow) {
     // the renderer's own antialias does not reach an off-screen target, so the passes draw into one that smooths for itself
-    composer = new EffectComposer(renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 }));
+    composer = new EffectComposer(renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: afford.samples }));
     composer.addPass(new RenderPass(scene, camera));
     composer.addPass(new UnrealBloomPass(new Vector2(256, 256), glow.strength ?? 0.8, glow.radius ?? 0.6, glow.threshold ?? 0.55));
     composer.addPass(new OutputPass());
@@ -120,7 +122,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   }
   let dome = null;
   return {
-    renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
+    quality: level, renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
     // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }
     // in CSS pixels, cut to the canvas, strays left out as in fit(). null when nothing is in front of the camera.
     extent() {

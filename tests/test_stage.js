@@ -12,9 +12,9 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const entry = `
   import { makeStage } from "./src/stage.js";
   import { Mesh, PlaneGeometry, MeshBasicMaterial } from "three";
-  window.draw = async (color, glow) => {
+  window.draw = async (color, glow, quality = "full") => {
     const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
-    const stage = makeStage(el, { bg: "#101014" }, { fog: false, glow });
+    const stage = makeStage(el, { bg: "#101014" }, { fog: false, glow, quality });
     const square = new Mesh(new PlaneGeometry(10, 10), new MeshBasicMaterial({ color })); square.rotation.z = 0.3; stage.scene.add(square);
     stage.fit({ dist: 30, yaw: 0, pitch: 0 }); stage.orbit(0, 0, 30);
     const img = new Image(); img.src = stage.snapshot(); await img.decode();
@@ -24,8 +24,8 @@ const entry = `
     const middle = at(c.width >> 1, c.height >> 1), bg = at(1, 1);
     let between = 0, rows = 0;   // pixels part way from the background to the square, over the rows that cross it
     for (let y = 0; y < c.height; y++) { let on = false; for (let i = 0; i < c.width; i++) { const p = at(i, y); if (far(p, middle) < 6) on = true; else if (far(p, bg) > 8) between++; } if (on) rows++; }
-    stage.dispose(); el.remove();
-    return { middle, between, rows };
+    const level = stage.quality; stage.dispose(); el.remove();
+    return { middle, between, rows, level };
   };`;
 const bundle = await esbuild.build({ stdin: { contents: entry, resolveDir: root }, bundle: true, write: false, format: "iife", logLevel: "silent" });
 const code = bundle.outputFiles[0].text.split("</script").join("<" + String.fromCharCode(92) + "/script");
@@ -43,6 +43,9 @@ try {
     ok(off <= 12, `${colour}: reaches the screen as itself (drawn ${m.middle.join(",")}, ${off} levels off)`);
     ok(m.between > m.rows, `${colour}: slanted edges are smoothed (${m.between} part-way pixels over ${m.rows} rows)`);
   }
+  // the headless browser draws in software: left to choose, the stage is plain and smooths nothing
+  const own = await page.ev(`window.draw("${COLOURS[0]}", ${JSON.stringify(GLOW)}, null)`);
+  ok(own.level === "plain" && own.between < own.rows / 4, `in software the stage chooses plain, with no smoothing (${own.level}, ${own.between} part-way pixels over ${own.rows} rows)`);
   const night = "#14161e", sky = await page.ev(`window.draw("${night}", ${JSON.stringify(GLOW)})`);
   ok(sky.middle.every((v, k) => v < rgb(night)[k]), `${night}: a night colour stays deep, not greyed (drawn ${sky.middle.join(",")})`);
 } catch (e) {
