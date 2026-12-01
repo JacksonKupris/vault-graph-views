@@ -51,6 +51,8 @@ export function check(data) {
 // an input that names notes, none of which the data holds, was made from other data
 const noneOf = (data, ids) => { const own = new Set(data.nodes.map(n => n.id)); return ids.length > 0 && !ids.some(id => own.has(id)); };
 
+const BODY_TYPES = ["star", "planet", "binary", "blackhole", "repulsor"];
+
 // What one view needs on top of check(data). Same rule: a list of problems, never a throw.
 export function checkInputs(view, data, inputs) {
   const out = [], inp = inputs || {};
@@ -94,6 +96,17 @@ export function checkInputs(view, data, inputs) {
     part(out, "inputs.scan", inp.scan, SCAN_SHAPE);
     if (inp.scan.ids !== undefined && !Array.isArray(inp.scan.ids)) out.push(`inputs.scan.ids should be array, is ${typeOf(inp.scan.ids)}`);
     if (!out.length && inp.scan.notes[0] && (typeof inp.scan.notes[0].path !== "string" || typeof inp.scan.notes[0].hits !== "number")) out.push("inputs.scan.notes[0] should be { path: string, hits: number }");
+  }
+  if (view === "cosmos") {
+    if (inp.bodies != null && !Array.isArray(inp.bodies)) out.push(`inputs.bodies should be array, is ${typeOf(inp.bodies)}`);
+    else if (inp.bodies) {
+      const three = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+      const bad = inp.bodies.filter(b => !b || typeof b.id !== "string" || !BODY_TYPES.includes(b.type)).length;
+      const lost = inp.bodies.filter(b => b && b.orbit && !(three(b.orbit.p) && three(b.orbit.v))).length;
+      if (lost) out.push(`${lost} of inputs.bodies has an orbit that should be { parent: a body's id or null, p: [x, y, z], v: [x, y, z] }`);
+      if (bad) out.push(`${bad} of inputs.bodies should be { id: string, type: ${BODY_TYPES.join(" | ")}, target }`);
+    }
+    if (inp.kept != null && !Array.isArray(inp.kept)) out.push(`inputs.kept should be array, is ${typeOf(inp.kept)}`);
   }
   if (inp.night != null && typeof inp.night !== "boolean") out.push(`inputs.night should be boolean, is ${typeOf(inp.night)}`);
   if (inp.plan != null && typeof inp.plan !== "string") out.push(`inputs.plan should be string, is ${typeOf(inp.plan)}`);

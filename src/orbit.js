@@ -9,20 +9,22 @@
 //   onChange()      the view moved: draw again
 //   onClick(x, y)   client coordinates of a press that wasn't a drag
 //   onHover(x, y)   a mouse moving with no button down
+//   onGrab(x, y)    a press: { move(x, y), drop(), cancel() } to drag what is under it instead of the view, or null
 // what one wheel event multiplies the distance by: a mouse notch (100 pixels) is 8%, and no single event is more
 const PER_PIXEL = Math.log(1.08) / 100;
 function zoomBy(e) {
   const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 10 : 1);   // Control: a trackpad pinch
   return Math.exp(Math.max(-100, Math.min(100, pixels)) * PER_PIXEL);
 }
-export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, max = 110, minPitch = 0.3, maxPitch = 1.4, pan = false, onChange, onClick, onHover }) {
+export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, max = 110, minPitch = 0.3, maxPitch = 1.4, pan = false, onChange, onClick, onHover, onGrab }) {
   const cv = stage.canvas, s = { yaw, pitch, dist, x: 0, z: 0 }, down = new Map();
   const DOWN = 1.55, TILTED = 0.75;   // DOWN: as near straight down as keeps the compass steady
   const flat = pan ? { pitch, yaw } : { pitch: DOWN, yaw: 0 };
   const home = { pitch };
   let turned = false;   // the person has turned or zoomed it: the opening view is no longer moved under them
   let lifted = !pan;   // in 3D: said, not read off the pitch, so a drag can't turn it into a sliding one half way
-  let moved = false, start = null, gap = 0;
+  let moved = false, start = null, gap = 0, held = null;
+  const letGo = how => { if (held) { const was = held; held = null; was[how](); } };
   cv.style.touchAction = "none";
   const clamp = d => Math.max(min, Math.min(max, d)), level = p => Math.max(minPitch, Math.min(maxPitch, p)), reach = v => Math.max(-0.7, Math.min(0.7, v));
   // how far one pixel is across the ground, as a share of the distance
@@ -38,8 +40,8 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
     pointerdown(e) {
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is already gone */ }
-      if (down.size === 1) { moved = false; start = { x: e.clientX, y: e.clientY }; }
-      else { moved = true; gap = spread(); }
+      if (down.size === 1) { moved = false; start = { x: e.clientX, y: e.clientY }; held = !e.button && onGrab ? onGrab(e.clientX, e.clientY) : null; }
+      else { moved = true; gap = spread(); letGo("cancel"); }
     },
     pointermove(e) {
       const p = down.get(e.pointerId);
@@ -50,6 +52,7 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       // a finger shakes more than a mouse, so it may wander further before the press counts as a drag
       if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) > (e.pointerType === "touch" ? 10 : 3)) moved = true;
       if (!moved) return;
+      if (held) { held.move(e.clientX, e.clientY); return; }
       turned = true;
       if (!lifted) slide(dx, dy);
       else { s.yaw -= dx * 0.008; s.pitch = level(s.pitch + dy * 0.008); }
@@ -57,9 +60,10 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
     },
     pointerup(e) {
       if (!down.delete(e.pointerId)) return;
+      letGo(moved ? "drop" : "cancel");
       if (!moved && !down.size && !e.button && onClick) onClick(e.clientX, e.clientY);   // not a right or middle click
     },
-    pointercancel(e) { down.delete(e.pointerId); },
+    pointercancel(e) { down.delete(e.pointerId); letGo("cancel"); },
     wheel(e) {
       e.preventDefault(); turned = true;
       const was = s.dist;
