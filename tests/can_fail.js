@@ -122,7 +122,6 @@ const BREAKS = [
   { what: "a hub of the Slime mould is cut off as a stray", file: "src/scenes/slime.js", from: "keep: () => S.hubs.flatMap(", to: "unused: () => S.hubs.flatMap(", test: "test_states.js" },
   { what: "Light cones has no scale of dates", file: "src/scenes/cones.js", from: "periods.forEach((p, i) => labels.push(", to: "[].forEach((p, i) => labels.push(", test: "test_cones.js" },
   { what: "the tests run one after another again", file: "tests/run.js", from: "length: Math.min(jobs, together.length)", to: "length: 1", test: "test_runner.js" },
-  { what: "a part of the suite drops a test file", file: "tests/run.js", from: "i % shard[1] === shard[0] - 1", to: "i % shard[1] === shard[0]", test: "test_runner.js" },
   { what: "every town is drawn as the first plan", file: "src/townplans.js", from: "PLANS.find(p => p.id === id) || PLANS[0]", to: "PLANS[0]", test: "test_townplans.js" },
   { what: "Amsterdam has no canals", file: "src/townplans.js", from: "else water.push({ poly: sector(r, r + w, p0, p1), d, r });", to: "else void 0;", test: "test_townplans.js" },
   { what: "Siena's tower is missing", file: "src/townplans.js", from: "const monument = [[0, 4.5, 3.6,", to: "const monument = [], unused = [[0, 4.5, 3.6,", test: "test_townplans.js" },
@@ -138,6 +137,8 @@ const BREAKS = [
   { what: "a surface's texture is never freed", file: "src/surfaces.js", from: "material.addEventListener(\"dispose\", () => map.dispose());", to: "", test: "test_surfaces.js" },
   { what: "trees grow on the view's own ground", file: "src/terrain.js", from: "outside(x, z) > 1.5 && ", to: "", test: "test_surfaces.js" },
   { what: "farm fields run over the view's ground", file: "src/terrain.js", from: "outside(x, z) + MARGIN > half + 1 && ", to: "", test: "test_surfaces.js" },
+  { what: "a part of the suite drops a test file", file: "tests/run.js", from: "parts[shard[0] - 1].files.sort();", to: "parts[shard[0] - 1].files.sort().slice(1);", test: "test_runner.js" },
+  { what: "a part is filled without regard to how long files take", file: "tests/run.js", from: "times[f] ?? middle", to: "1", test: "test_runner.js" },
 ];
 
 const only = process.argv[2];
