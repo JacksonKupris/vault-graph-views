@@ -20,9 +20,9 @@ export const gridDims = (n, stretch = 1) => { const cols = Math.max(1, Math.ceil
 // a steady pair in 0..1 for a key: the same place for the same text, every run
 export const scatter = key => { const h = hash(key), h2 = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; return [((h >>> 4) % 1000) / 1000, ((h2 >>> 7) % 1000) / 1000]; };
 
-// n cells of a square grid ordered from the middle out, so the most important of a district's notes stand at its centre
-export function fromMiddle(n) {
-  const { cols, rows } = gridDims(n), cx = (cols - 1) / 2, cy = (rows - 1) / 2, cells = [];
+// n cells of a grid (square, or `cols` wide) ordered from the middle out, so the most important of a district's notes stand at its centre
+export function fromMiddle(n, cols = gridDims(n).cols) {
+  const rows = Math.ceil(n / cols), cx = (cols - 1) / 2, cy = (rows - 1) / 2, cells = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([c - cx, r - cy]);
   return cells.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]) || a[1] - b[1] || a[0] - b[0]).slice(0, n);
 }

@@ -154,7 +154,10 @@ export function makeFrame(el, t) {
           // centred on its point (or to its right, side: "right"), kept on the page and clear of the stat line and the buttons
           x = Math.max(6, Math.min(W - w - 6, l.side === "right" ? p.x + (l.dx || 0) : p.x - w / 2));
           y = Math.max(Math.max(34, headEl.offsetTop + headEl.offsetHeight + 6), Math.min(H - 110, p.y + (l.dy || 0) - h / 2));
-          show = !taken.some(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]);
+          const hit = () => taken.find(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]);
+          // a label that must be read (stack) moves below what it would cover, rather than going
+          for (let tries = 0, r = hit(); l.stack && r && tries < 3; tries++, r = hit()) y = r[1] + r[3] + 2;
+          show = !hit();
         }
         n.style.display = show ? "" : "none";
         if (show) { n.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; taken.push([x, y, w, h]); }
