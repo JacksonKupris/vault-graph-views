@@ -9,7 +9,7 @@ import { PLANS, inPoly, offLine, corners } from "../src/townplans.js";
 const NAME = "city", { ok, same, done } = checks(NAME);
 
 const NOW = Date.parse("2026-11-13T12:00:00Z"), day = back => new Date(NOW - back * 864e5).toISOString().slice(0, 10);
-const N = (id, extra) => ({ id, name: id, cluster: 0, inlinks: 0, mentions: 0, bc: 0, recent: 0, words: 100, age: 1, tasks: 0, isolated: false, born: day(400), ...extra });
+const N = (id, extra) => ({ id, name: id, cluster: 0, folder: "Notes", outlinks: 0, inlinks: 0, mentions: 0, bc: 0, recent: 0, words: 100, age: 1, tasks: 0, isolated: false, born: day(400), ...extra });
 // topic 0: a (most linked), b (written 2 days ago), c (written 5 days ago), old (no date); topic 1: d (written 8 days ago); m0 is topic 0's map
 const nodes = [N("a", { inlinks: 9 }), N("b", { inlinks: 3, born: day(2) }), N("c", { born: day(5) }), N("old", { born: undefined }), N("d", { cluster: 1, inlinks: 1, born: day(8) }), N("m0", { moc: true, born: day(1) })];
 const clusters = [{ id: 0, name: "Zero", label: "Zero", size: 4 }, { id: 1, name: "One", label: "One", size: 1 }];
@@ -167,6 +167,16 @@ try {
   ok(await page.press("Insights") || await page.press("How the notes relate to this view and how to improve them"), "the insights open on a plan");
   ok((await ev("document.body.innerText")).includes(PLANS[0].like), "and say which real town the plan follows");
   ok(await page.press("Close the insights"), "and close");
+
+  // the size of a real vault: many topics, a few huge, and notes in none
+  const vault = [95, 68, 60, 48, 40, 36, 32, 30, 28, 22, 20, 18, 16, 12, 10, 6, 3];
+  const huge = { ...data, nodes: [...vault.flatMap((n, c) => Array.from({ length: n }, (_, i) => N(`h${c}-${i}`, { cluster: c, inlinks: i % 5 }))), ...Array.from({ length: 33 }, (_, i) => N("hs" + i, { cluster: 99, isolated: true }))], clusters: vault.map((n, c) => ({ id: c, name: `T${c}`, label: `T${c}`, size: n })) };
+  // a big town of very unequal topics is framed whole, whatever its shape: no building starts off the screen
+  for (const p of PLANS) {
+    same(`${p.name}: a big town mounts`, await page.mount("city", { plan: p.id }, huge), null);
+    await ev(`${A}.hold()`); await page.drawn();
+    same(`${p.name}: the opening view holds every building`, (await lit()).offscreen, 0);
+  }
 
   same("a saved Cyberpunk view opens City", await page.mount("cyberpunk", undefined, fresh), null);
   same("at night", await ev(`[${V}.view, ${A}.night()]`), ["city", true]);
