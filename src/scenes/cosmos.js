@@ -4,7 +4,7 @@
 //   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
-import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
+import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
 import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
@@ -15,6 +15,7 @@ import { tooFew } from "./few.js";
 export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
 const SPIN = 0.12, SWIRL = 0.04;   // radians a second: a star's surface, its corona
+const NIGHT = 0.82;                // how much of a planet's colour its night side hides
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
 // the grid: how far a pull dips it, how broad a dip is, the deepest it goes, the gap under the lowest orbit, and its fineness
 const WELL = 240, SOFT = 55, DEEPEST = 480, UNDER = 40, GRID = { lines: 37, points: 72 };
@@ -149,13 +150,31 @@ export const cosmos = {
       g.add(surface, crown, halo(r * 5, c, 0.4), halo(r * 9, c, 0.12));
       if (lit) g.add(lit);
       g.userData.sun = { surface, crown, lit, swirl: 0 };
-      g.add(new PointLight(mix(c, "#ffffff", 0.7), 2.6, 22, 0));   // lights the planets circling it
       return g;
+    }
+    // the night over the side of a planet away from its light: a dark shell, clear towards +z
+    function night(r) {
+      const geo = new SphereGeometry(r * 1.012, 48, 32), p = geo.getAttribute("position"), col = [];
+      for (let i = 0; i < p.count; i++) {
+        const t = Math.min(1, Math.max(0, (0.3 - p.getZ(i) / (r * 1.012)) / 0.65));
+        col.push(0, 0, 0.02, NIGHT * t * t * (3 - 2 * t));
+      }
+      geo.setAttribute("color", new Float32BufferAttribute(col, 4));
+      const mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+      mesh.userData.backdrop = true;
+      return mesh;
+    }
+    // the star a planet is lit by: the one it circles, else the nearest; null when the sky has none
+    function lightOf(b) {
+      const stars = L.bodies.filter(s => s.type === "star" || s.type === "binary"), at = bodyAt(L, b.id);
+      const far = s => Math.hypot(...bodyAt(L, s.id).map((v, i) => v - at[i]));
+      return stars.find(s => s.id === b.parent) || stars.sort((p, q) => far(p) - far(q))[0] || null;
     }
     function planet(r, c, seed) {
       const g = new Group();
       const band = y => 0.5 + 0.5 * Math.sin(y * (7 + (seed % 5)) + (seed % 7) + 0.6 * Math.sin(y * 17));
-      g.add(new Mesh(painted(r, (x, y, z) => mix(mix(c, "#0b1020", 0.45), mix(c, "#ffffff", 0.3), band(y + 0.04 * Math.sin(6 * x + 5 * z)))), new MeshPhongMaterial({ vertexColors: true, shininess: 8 })));
+      g.add(new Mesh(painted(r, (x, y, z) => mix(mix(c, "#0b1020", 0.45), mix(c, "#ffffff", 0.3), band(y + 0.04 * Math.sin(6 * x + 5 * z)))), new MeshBasicMaterial({ vertexColors: true })));
+      const dark = night(r); g.add(dark); g.userData.dark = dark;
       g.add(new Mesh(new SphereGeometry(r * 1.08, 32, 20), new MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false })));
       g.rotation.z = 0.35;
       return g;
@@ -211,7 +230,7 @@ export const cosmos = {
         const parts = [];
         if (b.type === "star") parts.push({ g: star(r, c, seed), at: () => bodyAt(L, b.id) });
         else if (b.type === "binary") b.target.forEach((id, i) => parts.push({ g: star(r, faded(colourOf(id), mine), seed + i, faded(colourOf(b.target[1 - i]), mine)), at: () => add(bodyAt(L, b.id), pairAt(L, b, i)), toward: () => add(bodyAt(L, b.id), pairAt(L, b, 1 - i)) }));
-        else if (b.type === "planet") parts.push({ g: planet(r, c, seed), at: () => bodyAt(L, b.id) });
+        else if (b.type === "planet") parts.push({ g: planet(r, c, seed), at: () => bodyAt(L, b.id), light: () => { const s = lightOf(b); return { id: s && s.id, at: s ? bodyAt(L, s.id) : [0, 0, 0] }; } });
         else if (b.type === "blackhole") parts.push({ g: hole(r), at: () => bodyAt(L, b.id) });
         else { const g = new Group(); g.add(new Mesh(new TorusGeometry(r, r * 0.12, 8, 48), new MeshBasicMaterial({ color: faded(theme.warn, mine) }))); g.userData.facing = g.children[0]; parts.push({ g, at: () => bodyAt(L, b.id) }); }
         for (const p of parts) { model.add(p.g); moving.push(p); }
@@ -239,6 +258,7 @@ export const cosmos = {
       stage.scene.add(model);
       place();
       frame.labels(labels); frame.stat(stat());
+      explain();
       const b = focus && L.byBody.get(focus);
       frame.chip(b ? `Only ${clip(title(b), 28)}` : null, () => pick(null));
       controls();
@@ -248,6 +268,7 @@ export const cosmos = {
       for (const p of moving) {
         p.g.position.set(...stage3(p.at()));
         if (p.toward) p.g.userData.sun.lit.lookAt(...stage3(p.toward()));
+        if (p.light) p.g.userData.dark.lookAt(...stage3(p.light().at));
       }
       L.notes.forEach((n, i) => { noteMesh.getMatrixAt(i, m); m.setPosition(...stage3(noteAt(L, n))); noteMesh.setMatrixAt(i, m); });
       noteMesh.instanceMatrix.needsUpdate = true;
@@ -265,6 +286,17 @@ export const cosmos = {
         return { turned: surface.rotation.y, swirl, corona, lit: seen };
       });
     }
+    // what each planet shows now: its light, how squarely its day side faces it (1 = exactly), and how dark the far and near sides are
+    function worlds() {
+      const way = new Vector3(), to = new Vector3(), q = new Quaternion();
+      return moving.filter(p => p.light).map(p => {
+        const { dark } = p.g.userData, light = p.light(), at = dark.geometry.getAttribute("position"), col = dark.geometry.getAttribute("color");
+        const day = way.set(0, 0, 1).applyQuaternion(dark.getWorldQuaternion(q)).dot(to.set(...stage3(light.at)).sub(p.g.position).normalize());
+        let near = 0, far = 0;
+        for (let i = 1; i < at.count; i++) { if (at.getZ(i) > at.getZ(near)) near = i; if (at.getZ(i) < at.getZ(far)) far = i; }
+        return { star: light.id, day, night: col.getW(far), noon: col.getW(near) };
+      });
+    }
     // the deepest point of the grid as drawn: where it is, and how far under the level
     function dip() {
       const p = grid.geometry.getAttribute("position");
@@ -280,26 +312,30 @@ export const cosmos = {
     }
     function pick(id) { focus = id === focus ? null : id; draw(); invalidate(); }
 
-    const stale = L.notes.filter(n => n.hold.falling), biggest = L.bodies.slice().sort((p, q) => heldBy(q.id) - heldBy(p.id))[0];
-    const insights = [];
-    if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
-    if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
-    if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
-    const has = type => L.bodies.some(b => b.type === type);
-    frame.explain({
-      plain: "Picture a night sky. A star is one of your maps, and the notes it leads to circle it. Stale notes fall into a black hole.",
-      about: "A note circles the body nearest to it by links. A long, swooping orbit is a note edited lately or one long untouched; a round one is in between. An orbit running the other way is a note that links to the star's map with no link back.",
-      legend: [
-        has("star") && { color: theme.palette[0], text: "star = a map, colour = topic" },
-        has("planet") && { color: theme.palette[1], text: "planet = what a search finds" },
-        has("binary") && { color: theme.palette[2], text: "two stars = two notes compared" },
-        has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
-        has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
-        { color: theme.fg, text: "dot = a note, brighter if edited lately" },
-        { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
-      ].filter(Boolean),
-      insights,
-    });
+    const falling = () => L.notes.filter(n => n.hold.falling);
+    // the key and the insights say what is in the sky now, so they are made again whenever the bodies change
+    function explain() {
+      const stale = falling(), biggest = L.bodies.slice().sort((p, q) => heldBy(q.id) - heldBy(p.id))[0];
+      const insights = [];
+      if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
+      if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
+      if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
+      const has = type => L.bodies.some(b => b.type === type);
+      frame.explain({
+        plain: "Picture a night sky. A star is one of your maps, and the notes it leads to circle it. Stale notes fall into a black hole.",
+        about: "A note circles the body nearest to it by links. A long, swooping orbit is a note edited lately or one long untouched; a round one is in between. An orbit running the other way is a note that links to the star's map with no link back.",
+        legend: [
+          has("star") && { color: theme.palette[0], text: "star = a map, colour = topic" },
+          has("planet") && { color: theme.palette[1], text: "planet = what a search finds" },
+          has("binary") && { color: theme.palette[2], text: "two stars = two notes compared" },
+          has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
+          has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
+          { color: theme.fg, text: "dot = a note, brighter if edited lately" },
+          { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
+        ].filter(Boolean),
+        insights,
+      });
+    }
     stage.sky({ top: "#02030a", haze: "#070b18", stars: 900, starColor: "#aebbe0", allRound: true });
     draw();
     return {
@@ -320,8 +356,8 @@ export const cosmos = {
         place();
       },
       stat,
-      today: () => (stale[0] ? { text: `${name(stale[0].id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(stale[0].id) } : null),
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, step: frames => { step(L, frames); invalidate(); } },
+      today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);

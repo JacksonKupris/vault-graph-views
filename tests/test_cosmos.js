@@ -100,6 +100,20 @@ try {
   await ev(`${A}.step(400)`); await page.drawn();
   ok((await suns()).every(s => s.lit > 0.99), "and stays so as the two circle");
   await page.shot("cosmos-pair");
+  // planets: the day side faces the star the planet circles (the nearest star when it circles none), the far side is dark
+  const sky = await ev(`(() => { const maps = window.__DATA.nodes.filter(n => n.moc); return { map: maps[0].id, word: window.__DATA.nodes.find(n => !n.moc).name.split(" ")[0] }; })()`);
+  await ev(`${V}.update({ bodies: [{ id: "s", type: "star", target: ${JSON.stringify(sky.map)} }, { id: "p", type: "planet", target: ${JSON.stringify(sky.word)} }] })`); await page.drawn();
+  const worlds = () => ev(`${A}.worlds()`);
+  const w = await worlds();
+  ok(w.length === 1 && w[0].star === "s" && w[0].day > 0.99, `a planet's day side faces its star (${JSON.stringify(w)})`);
+  ok(w.length === 1 && w[0].night > 0.6 && w[0].noon === 0, "its far side is dark and its near side clear");
+  await ev(`${A}.step(1500)`); await page.drawn();
+  ok((await worlds()).every(x => x.day > 0.99), "and the day side follows as it goes round");
+  const key = await ev(`document.querySelector(".vgv-legend").textContent`);
+  ok(key.includes("planet =") && !key.includes("black hole ="), `the key names what is in the sky now (${key})`);
+  await page.shot("cosmos-planet");
+  await ev(`${V}.update({ bodies: [{ id: "p", type: "planet", target: ${JSON.stringify(sky.word)} }] })`); await page.drawn();
+  ok((await worlds()).every(x => x.star === null && x.day > 0.99), "with no star in the sky it is lit from the middle");
   await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
