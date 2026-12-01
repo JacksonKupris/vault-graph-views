@@ -139,7 +139,7 @@ const DAY = {
   stage: { fog: [55, 135], ambient: 0.45, lit: true, sun: 2.7, around: 0.5, glow: { strength: 0.3, radius: 0.4, threshold: 0.85 } },
   shine: 0.3, road: "#3a3d46", paint: "#c9ccd4", green: "#6f9e55", water: "#4d86ad",
   // the colour of the sky's glow at an hour of the day (night, dawn, day, dusk), and how far the land sinks into the theme behind it
-  sky: h => (h < 5 || h >= 21 ? "#4f5fc4" : h < 8 ? "#f9a8d4" : h < 17 ? "#7dd3fc" : "#fb923c"), land: { dim: 0.75, light: 0.15 }, cobble: "#c2b8a3", door: "#4a3428",
+  sky: h => (h < 5 || h >= 21 ? "#4f5fc4" : h < 8 ? "#f9a8d4" : h < 17 ? "#7dd3fc" : "#fb923c"), land: { dim: 0.78, light: 0.15 }, cobble: "#c2b8a3", door: "#4a3428",
   // the sheet is multiplied by the building's colour: a pale wall takes the topic's colour, a pane stays dark, a lit window warm
   sheet: { wall: "#d9dbe3", pane: "#3d4352", lit: ["#ffd977", "#ffe9a8", "#ffc94d"] },
   windows: "#ffd977", stale: { color: GREY, word: "grey" }, beacon: { color: "#ef4444", name: "red" }, stall: "#a8a29e", arc: "#ffd977", lamp: "#ffe2a0", glow: "#fff2b0",
