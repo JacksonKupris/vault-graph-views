@@ -4,7 +4,7 @@
 //   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
-import { Group, Mesh, Line, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, AdditiveBlending, DoubleSide } from "three";
+import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, AdditiveBlending, DoubleSide } from "three";
 import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
@@ -14,7 +14,9 @@ import { tooFew } from "./few.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
-const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316";
+const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
+// the grid: how far a pull dips it, how broad a dip is, the deepest it goes, the gap under the lowest orbit, and its fineness
+const WELL = 240, SOFT = 55, DEEPEST = 480, UNDER = 40, GRID = { lines: 37, points: 72 };
 
 // The sky and where everything is in it. Pure (no GPU), so tests check it.
 //   bodies [{ id, type, target, parent, gm, p, v }] parents before what circles them · notes [{ id, body, hold, gm, p, v }] held,
@@ -32,8 +34,21 @@ export function cosmosLayout(data, inputs = {}) {
     const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
     return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
   });
-  return { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, t: 0 };
+  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, t: 0 };
+  // the grid's level (under every orbit) and how far out it reaches
+  const paths = bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, 48).map(p => add(p, c)); });
+  L.floor = Math.min(0, ...paths.map(p => p[1])) - UNDER;
+  L.span = Math.max(RING0, ...paths.map(p => Math.hypot(p[0], p[2]))) * 1.25;
+  return L;
 }
+// how far the grid dips at (x, z): the pull of every body there, the nearer and heavier the deeper. pulls [{ gm, p }]
+function dipOf(pulls, x, z) {
+  let sum = 0;
+  for (const { gm, p } of pulls) sum += gm / Math.hypot(p[0] - x, p[2] - z, SOFT);
+  return Math.min(DEEPEST, sum * WELL);
+}
+const pullsOf = L => L.bodies.map(b => ({ gm: gmOf(b), p: bodyAt(L, b.id) }));
+export const wellAt = (L, x, z) => dipOf(pullsOf(L), x, z);
 
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export function bodyAt(L, id) {
@@ -74,7 +89,7 @@ export const cosmos = {
     if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
     const m = new Matrix4();
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
     const topicOf = b => {
@@ -133,9 +148,31 @@ export const cosmos = {
     }
     const line = (points, c, opacity) => new Line(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points.flatMap(stage3), 3)), new LineBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false }));
 
+    // a flat net of lines under the sky, each point let down by the pull above it
+    function net() {
+      const flat = [], { lines, points } = GRID, to = (i, of) => -L.span + (2 * L.span * i) / (of - 1);
+      for (let l = 0; l < lines; l++) {
+        const c = to(l, lines);
+        for (let i = 0; i + 1 < points; i++) flat.push(to(i, points), c, to(i + 1, points), c, c, to(i, points), c, to(i + 1, points));
+      }
+      const geo = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(new Float32Array((flat.length / 2) * 3), 3));
+      const set = new LineSegments(geo, new LineBasicMaterial({ color: mix(theme.bg, NET, 0.7), transparent: true, opacity: 0.22, depthWrite: false }));
+      set.userData = { backdrop: true, flat };
+      set.frustumCulled = false;
+      return set;
+    }
+    function letDown() {
+      const p = grid.geometry.getAttribute("position"), flat = grid.userData.flat, pulls = pullsOf(L);
+      for (let i = 0; i < p.count; i++) {
+        const x = flat[2 * i], z = flat[2 * i + 1];
+        p.setXYZ(i, x * SCALE, (L.floor - dipOf(pulls, x, z)) * SCALE, z * SCALE);
+      }
+      p.needsUpdate = true;
+    }
     function draw() {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = [];
+      grid = net(); model.add(grid);
       const rings = new Set();   // bodies that share a ring share its line
       const faded = (c, mine) => (mine ? c : mix(c, theme.bg, 0.82));
       for (const b of L.bodies) {
@@ -181,6 +218,14 @@ export const cosmos = {
       L.notes.forEach((n, i) => { noteMesh.getMatrixAt(i, m); m.setPosition(...stage3(noteAt(L, n))); noteMesh.setMatrixAt(i, m); });
       noteMesh.instanceMatrix.needsUpdate = true;
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
+      letDown();
+    }
+    // the deepest point of the grid as drawn: where it is, and how far under the level
+    function dip() {
+      const p = grid.geometry.getAttribute("position");
+      let low = 0;
+      for (let i = 1; i < p.count; i++) if (p.getY(i) < p.getY(low)) low = i;
+      return { x: p.getX(low), z: p.getZ(low), drop: L.floor * SCALE - p.getY(low) };
     }
     function controls() {
       const b = focus && L.byBody.get(focus), buttons = [];
@@ -206,6 +251,7 @@ export const cosmos = {
         has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
         has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
         { color: theme.fg, text: "dot = a note, brighter if edited lately" },
+        { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
       ].filter(Boolean),
       insights,
     });
@@ -228,7 +274,7 @@ export const cosmos = {
       },
       stat,
       today: () => (stale[0] ? { text: `${name(stale[0].id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(stale[0].id) } : null),
-      api: { layout: () => L, focus: () => focus, pick, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);

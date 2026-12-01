@@ -3,7 +3,7 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, wellAt } from "../src/scenes/cosmos.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -27,6 +27,17 @@ ok(dist(a.p, before[1]) > 5, "and notes move round them");
 let far = 0;
 for (let i = 0; i < 200; i++) { step(L, 60); far = Math.max(far, dist(noteAt(L, a), bodyAt(L, star.id))); }
 ok(far < 110, "and a note stays with its star: " + far.toFixed(0));
+// the grid under the sky: it dips under each body, deeper under the heavier one, and the dip goes where the body goes
+{
+  const G = cosmosLayout(data), s = G.bodies.find(b => b.type === "star"), h = G.bodies.find(b => b.type === "blackhole");
+  const dip = id => { const p = bodyAt(G, id); return wellAt(G, p[0], p[2]); };
+  ok(dip(s.id) > wellAt(G, 3000, 3000) + 30, "the grid dips under a star: " + dip(s.id).toFixed(0));
+  ok(dip(h.id) > dip(s.id), "further under a black hole: " + dip(h.id).toFixed(0));
+  ok(G.bodies.every(b => bodyAt(G, b.id)[1] > G.floor), "the grid lies below every body");
+  const was = bodyAt(G, s.id), before = dip(s.id);
+  step(G, 600);
+  ok(wellAt(G, was[0], was[2]) < before - 5 && dip(s.id) > 30, "and the dip moves with the body");
+}
 same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [{ id: "p", type: "planet", target: "loose" }] }).notes.map(n => n.id), ["loose"]);
 same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
@@ -61,6 +72,13 @@ try {
     await ev(`document.querySelector(".vgv-chip button").click()`);
     same("the chip clears it", await ev(`${A}.focus()`), null);
   }
+  ok((await text(".vgv-legend")).includes("grid = gravity"), "the key explains the grid");
+  const g1 = await ev(`${A}.dip()`);
+  ok(g1.drop > 30 * 0.06, "the grid on screen dips: " + g1.drop.toFixed(1));
+  await ev(`${A}.step(900)`); await page.drawn();
+  const g2 = await ev(`${A}.dip()`);
+  ok(Math.hypot(g2.x - g1.x, g2.z - g1.z) > 0.5, "and its deepest point moves as the sky does");
+  await ev(`${A}.step(-900)`);
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();
