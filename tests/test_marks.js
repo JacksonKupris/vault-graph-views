@@ -84,11 +84,18 @@ try {
     await ev(`window.__opened = null; ${rows}[0].click()`);
     same("the first row is the note with the most wrong, and opens it", await ev("window.__opened"), worst);
     await page.shot("marks-list");
+    const box = `(() => { const c = document.querySelector(".vgv-insights").getBoundingClientRect(), o = document.querySelector(".vgv-frame").getBoundingClientRect(); return { width: c.width, off: Math.abs((c.left - o.left) - (o.right - c.right)), frame: o.width }; })()`;
+    const wide = await ev(box);
+    ok(wide.frame > 700 && wide.width <= 640 && wide.off <= 1, `on a wide screen the list is a centred column (${Math.round(wide.width)} of ${Math.round(wide.frame)} px)`);
     await ev(`[...document.querySelectorAll(".vgv-controls button")].find(b => b.textContent === "Close list").click()`);
     same("the list closes", await ev(`getComputedStyle(document.querySelector(".vgv-insights")).display`), "none");
     await page.shot("marks-crowd");
     await ev(`(() => { document.querySelector(".vgv-frame").parentElement.style.width = "390px"; ${V}.resize(); ${markAll}; })()`); await page.drawn();
     ok(await rings() <= 12, "in a phone-sized pane, twelve rings at most");
+    await ev(`${more}.click()`);
+    const narrow = await ev(`(() => { const c = document.querySelector(".vgv-insights").getBoundingClientRect(), o = document.querySelector(".vgv-frame").getBoundingClientRect(); return { width: c.width, frame: o.width, off: Math.abs((c.left - o.left) - (o.right - c.right)) }; })()`);
+    ok(narrow.width >= narrow.frame - 22 && narrow.off <= 1, `on a phone it uses the width (${Math.round(narrow.width)} of ${Math.round(narrow.frame)} px)`);
+    await ev(`[...document.querySelectorAll(".vgv-controls button")].find(b => b.textContent === "Close list").click()`);
     ok(await ev(`(() => { const b = ${more}; if (!b) return false; const r = b.getBoundingClientRect(), o = document.querySelector(".vgv-frame").getBoundingClientRect(); return r.height >= 40 && r.left >= o.left && r.right <= o.right + 0.5; })()`), "and the button is big enough to tap and on the screen");
     await ev(`${V}.mark({ ${JSON.stringify(all[0])}: 1 })`); await page.drawn();
     same("a few marks need no button", await ev(`!!${more}`), false);
