@@ -14,8 +14,9 @@ import { fileURLToPath } from "node:url";
 
 // writes dist/ (it builds the bundle and compares it with the committed one)
 const ALONE = ["test_bundle_committed.js"];
-// each file with a page runs its own Chrome; one core in two is left for it
-const JOBS = Math.max(1, Math.floor(os.availableParallelism() / 2));
+// Each file with a page runs its own Chrome. Measured 2026-11-30 on 6 cores (18 files): 4 at a time 116 s, 6 112 s, 8 127 s
+// with a timing check failing, so no more than 4.
+const JOBS = Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const stop = msg => { console.error(msg); process.exit(1); };

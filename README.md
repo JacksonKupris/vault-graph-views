@@ -136,7 +136,7 @@ Breaks one line of `src/` at a time, runs the test that should notice and expect
 | `FAIL - can-fail: ... still passes` | That test doesn't notice that break | Make the test check it |
 | `FAIL - can-fail: "..." should be in src/... exactly once` | The guarded line was rewritten | Update that line of `tests/can_fail.js` |
 
-GitHub runs `npm test` on every pull request and every push to `main`, in 4 parts side by side (`.github/workflows/test.yml`; one part here: `npm test -- --shard=2/4`). There a missing Chrome is a failure, not a skip.
+GitHub runs `npm test` on every pull request and every push to `main`, in 8 parts side by side (`.github/workflows/test.yml`; one part here: `npm test -- --shard=2/4`). There a missing Chrome is a failure, not a skip.
 
 ```
 npm run mutate -- src/modes.js

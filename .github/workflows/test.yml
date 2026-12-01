@@ -5,7 +5,7 @@ on:
   pull_request:
   push:
     branches: [main]
-# The tests run in 4 parts side by side (tests/run.js --shard; test_runner.js checks none is dropped). One test at a time
+# The tests run in 8 parts side by side (tests/run.js --shard; test_runner.js checks none is dropped). One test at a time
 # in each part: the runner's 4 cores go to its one Chrome.
 jobs:
   test:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -21,7 +21,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test -- --jobs=1 --shard=${{ matrix.shard }}/4
+      - run: npm test -- --jobs=1 --shard=${{ matrix.shard }}/8
   # one name for "the tests passed", whatever the number of parts
   tests:
     if: always()
