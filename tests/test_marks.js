@@ -39,21 +39,34 @@ try {
     await ev(`${V}.api.hold(); ${V}.api.setStep(0); ${V}.api.setStep(${V}.api.steps())`); await page.drawn();
     same("slime: the ring is still there after the labels are rebuilt (animation stopped)", await rings(), 1);
   }
-  // a big vault marks hundreds of notes: full rings bury the picture, so a crowd gets a small dot on each note instead
+  // a big vault marks hundreds of notes: twelve rings at most, and one button that counts the rest and lists them all
   if (await page.mount("city") === null) {
     await page.drawn();
     const all = await ev("window.__DATA.nodes.map(n => n.id)");
-    await ev(`${V}.mark(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 2])))`); await page.drawn();
-    const sizes = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
-    ok(sizes.length > 30 && Math.max(...sizes) <= 10, `a crowd of marks is small dots (${sizes.length}, widest ${Math.max(...sizes)} px)`);
+    const worst = (await page.grid(16)).find(p => p.key && p.key.kind === "note").key.id;
+    const markAll = `${V}.mark(Object.assign(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 1])), { ${JSON.stringify(worst)}: 3 }))`;
+    const more = `[...document.querySelectorAll(".vgv-controls button")].find(b => b.textContent.startsWith("+") && b.textContent.endsWith(" marked"))`;
+    const rows = `[...document.querySelectorAll(".vgv-insights button")]`;
+    await ev(markAll); await page.drawn();
+    same("a crowd of marks shows twelve rings", await rings(), 12);
+    const doubled = `[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none" && e.style.boxShadow !== "none").length`;
+    same("the note with the most wrong is one of them", await ev(doubled), 1);
+    const total = await ev(`(() => { const b = ${more}; return b ? parseInt(b.textContent.slice(1), 10) + 12 : 0; })()`);
+    ok(total > 30, `one button counts the rest (${total} marked in all)`);
+    await ev(`${more}.click()`);
+    same("it lists every marked note in the view", await ev(`${rows}.length`), total);
+    ok(await ev(`(document.querySelector(".vgv-insights").innerText || "").includes("3 things")`), "the list says how much is wrong with a note");
+    await ev(`window.__opened = null; ${rows}[0].click()`);
+    same("the first row is the note with the most wrong, and opens it", await ev("window.__opened"), worst);
+    await page.shot("marks-list");
+    await ev(`[...document.querySelectorAll(".vgv-controls button")].find(b => b.textContent === "Close list").click()`);
+    same("the list closes", await ev(`getComputedStyle(document.querySelector(".vgv-insights")).display`), "none");
     await page.shot("marks-crowd");
-    // a phone-sized pane has less room, so the dots are smaller still
-    await ev(`(() => { document.querySelector(".vgv-frame").parentElement.style.width = "390px"; ${V}.resize(); ${V}.mark(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 2]))); })()`); await page.drawn();
-    const narrow = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
-    ok(narrow.length > 30 && Math.max(...narrow) <= 5, `in a narrow pane the dots are smaller (${narrow.length}, widest ${Math.max(...narrow)} px)`);
+    await ev(`(() => { document.querySelector(".vgv-frame").parentElement.style.width = "390px"; ${V}.resize(); ${markAll}; })()`); await page.drawn();
+    ok(await rings() <= 12, "in a phone-sized pane, twelve rings at most");
+    ok(await ev(`(() => { const b = ${more}; if (!b) return false; const r = b.getBoundingClientRect(), o = document.querySelector(".vgv-frame").getBoundingClientRect(); return r.height >= 40 && r.left >= o.left && r.right <= o.right + 0.5; })()`), "and the button is big enough to tap and on the screen");
     await ev(`${V}.mark({ ${JSON.stringify(all[0])}: 1 })`); await page.drawn();
-    const one = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none").map(e => e.getBoundingClientRect().width)`);
-    ok(one.length <= 1 && one.every(w => w >= 12), `a few marks are rings again (${one.join()})`);
+    same("a few marks need no button", await ev(`!!${more}`), false);
   }
 } catch (e) { ok(false, "threw: " + (e && e.stack || e)); }
 await page.close(); done();
