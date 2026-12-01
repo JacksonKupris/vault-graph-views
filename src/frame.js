@@ -15,7 +15,7 @@ import { project } from "./pick.js";
 
 const css = (el, style) => { Object.assign(el.style, style); return el; };
 
-const CROWD = 30, DOT = 7, SMALL = 4, NARROW = 500;   // marks: above this many, dots of this many px (SMALL in a pane under NARROW px)
+const MOST = 12;   // marks: this many rings at most; the rest are one count that opens the list
 export function makeFrame(el, t) {
   if (getComputedStyle(el).position === "static") el.style.position = "relative";
   const halo = `0 0 3px ${t.bg}, 0 0 3px ${t.bg}, 0 1px 2px ${t.bg}`;
@@ -64,22 +64,33 @@ export function makeFrame(el, t) {
   let pinned = [], info = null, cardOpen = false, lastControls = {}, markText = null;
   // the host's marked notes: a ring on each and one legend item (see rings, mark)
   const ringEls = [];
+  let marked = [], listOpen = false;   // every marked note the view shows, the most wrong first
   const markLegend = () => {
     const old = legendEl.querySelector(".vgv-mark"); if (old) old.remove();
     if (!markText) return;
     const it = make("span", { display: "inline-flex", alignItems: "center", gap: "5px" }, legendEl); it.className = "vgv-mark";
     make("i", { width: "9px", height: "9px", borderRadius: "50%", border: `2px solid ${t.warn}`, boxSizing: "border-box" }, it); it.append(markText);
   };
+  const cardRow = text => {
+    const row = make("div", { display: "flex", gap: "8px", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }, cardEl);
+    make("div", { color: t.muted, flex: "1 1 160px", lineHeight: "1.35" }, row).textContent = text;
+    return row;
+  };
+  const cardButton = (row, b) => button(row, b, { minHeight: TAP + "px", padding: "4px 10px", fontWeight: "500" });
   const drawCard = () => {
-    cardEl.style.display = info && cardOpen ? "flex" : "none"; cardEl.replaceChildren();
-    if (!info || !cardOpen) return;
+    const insights = !!info && cardOpen;
+    cardEl.style.display = listOpen || insights ? "flex" : "none"; cardEl.replaceChildren();
+    if (listOpen) {
+      for (const m of marked) cardButton(cardRow(m.n > 1 ? `${m.name} · ${m.n} things` : m.name), { label: "Open", title: "Open " + m.name, run: m.open });
+      return;
+    }
+    if (!insights) return;
     if (info.plain) { const p = make("div", { color: t.fg, lineHeight: "1.35", fontWeight: "600" }, cardEl); p.textContent = info.plain; }
     if (info.about) make("div", { color: t.fg, lineHeight: "1.35" }, cardEl).textContent = info.about;
     for (const it of info.insights || []) {
-      const row = make("div", { display: "flex", gap: "8px", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }, cardEl);
-      make("div", { color: t.muted, flex: "1 1 160px", lineHeight: "1.35" }, row).textContent = it.text;
+      const row = cardRow(it.text);
       const own = [...(it.run ? [{ label: it.label || "Show", title: it.title || it.label || "Show", run: it.run }] : []), ...(it.extra || [])];
-      for (const b of own) button(row, b, { minHeight: TAP + "px", padding: "4px 10px", fontWeight: "500" });
+      for (const b of own) cardButton(row, b);
     }
   };
   return {
@@ -91,31 +102,43 @@ export function makeFrame(el, t) {
       markLegend(); drawCard(); this.controls(lastControls);
     },
     // open or close the insights card (a view that has just produced rows shows them)
-    card(open) { cardOpen = !!open && !!info; drawCard(); this.controls(lastControls); },
+    card(open) { cardOpen = !!open && !!info; if (cardOpen) listOpen = false; drawCard(); this.controls(lastControls); },
     // text: what a ring means (null takes the legend item away); the rings themselves are placed by rings()
     mark(text) { markText = text || null; markLegend(); },
-    // items [{ at, r, n }]: a ring round each point (two rings when n > 1), kept where the point is now. More than CROWD of them
-    // would bury the picture, so each becomes a small dot at its note's top right.
+    // items [{ id, name, at, r, n, open }]: a ring round a point (two rings when n > 1), kept where the point is now. More than
+    // MOST rings would bury the picture, so the most wrong that are on screen get one and a button counts the others.
     rings(items, stage) {
-      while (ringEls.length < items.length) { const e = make("div", { position: "absolute", left: "0", top: "0", borderRadius: "50%", boxSizing: "border-box", willChange: "transform" }, ringsEl); ringEls.push(e); }
-      const o = origin(stage), crowd = items.length > CROWD, dot = el.clientWidth < NARROW ? SMALL : DOT;
-      const key = legendEl.querySelector(".vgv-mark i"); if (key) key.style.background = crowd ? t.warn : "";   // the legend matches: a dot or a ring
+      const all = [...new Map(items.map(it => [it.id, it])).values()].sort((a, b) => b.n - a.n);
+      const o = origin(stage), W = stage.canvas.clientWidth, H = stage.canvas.clientHeight, shown = [];
+      for (const it of all) {
+        const p = shown.length < MOST && project(stage, it.at);
+        if (p && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H) shown.push({ it, p });
+      }
+      const changed = all.length !== marked.length || all.some((m, i) => m.id !== marked[i].id || m.n !== marked[i].n);
+      if (changed) {
+        const had = marked.length;
+        marked = all;
+        if (all.length <= MOST) listOpen = false;
+        if (had > MOST || all.length > MOST) { drawCard(); this.controls(lastControls); }
+      }
+      while (ringEls.length < shown.length) { const e = make("div", { position: "absolute", left: "0", top: "0", borderRadius: "50%", boxSizing: "border-box", willChange: "transform" }, ringsEl); ringEls.push(e); }
+      const off = origin(stage);
       ringEls.forEach((e, i) => {
-        const it = items[i], p = it && project(stage, it.at);
-        if (!p) { e.style.display = "none"; return; }
-        p.x += o.x; p.y += o.y;
-        const r = Math.max(4, Math.min(24, it.r * p.px)) + 4, d = crowd ? dot : 2 * r + (it.n > 1 ? 8 : 0);
-        if (crowd) { p.x += (r - 4) * 0.7; p.y -= (r - 4) * 0.7; }
-        css(e, { display: "", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, background: crowd ? t.warn : "", boxShadow: it.n > 1 && !crowd ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x - d / 2)}px, ${Math.round(p.y - d / 2)}px)` });
+        if (!shown[i]) { e.style.display = "none"; return; }
+        const { it, p } = shown[i], d = 2 * (Math.max(4, Math.min(24, it.r * p.px)) + 4) + (it.n > 1 ? 8 : 0);
+        css(e, { display: "", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, boxShadow: it.n > 1 ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x + off.x - d / 2)}px, ${Math.round(p.y + off.y - d / 2)}px)` });
       });
     },
     controls(spec = {}) {
       lastControls = spec; const { at = "bottom", lines = [], buttons: own = [] } = spec;
-      const buttons = info && at === "bottom" ? [...own, { label: cardOpen ? "Close" : "Insights", title: cardOpen ? "Close the insights" : "How the notes relate to this view and how to improve them", run: () => { cardOpen = !cardOpen; drawCard(); this.controls(lastControls); } }] : own;
+      const flip = () => { drawCard(); this.controls(lastControls); };
+      const buttons = at !== "bottom" ? own : [...own,
+        ...(marked.length > MOST ? [{ label: listOpen ? "Close list" : `+${marked.length - MOST} marked`, title: listOpen ? "Close the list of marked notes" : `List all ${marked.length} marked notes`, run: () => { listOpen = !listOpen; cardOpen = false; flip(); } }] : []),
+        ...(info ? [{ label: cardOpen ? "Close" : "Insights", title: cardOpen ? "Close the insights" : "How the notes relate to this view and how to improve them", run: () => { cardOpen = !cardOpen; listOpen = false; flip(); } }] : [])];
       controlsEl.replaceChildren();
       css(controlsEl, at === "centre" ? { top: "50%", bottom: "auto", transform: "translateY(-50%)" } : { top: "auto", bottom: "18px", transform: "none" });
       lines.forEach((text, i) => { make("div", { textAlign: "center", textShadow: halo, color: i || at !== "centre" ? t.muted : t.fg, fontWeight: i || at !== "centre" ? "400" : "600", fontSize: i || at !== "centre" ? "13px" : "14px" }, controlsEl).textContent = text; });
-      if (buttons.length) { const row = make("div", { display: "flex", gap: "8px", alignItems: "center", justifyContent: "center", maxWidth: "100%" }, controlsEl); buttons.forEach(b => button(row, b, b.wide ? { maxWidth: "70vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : null)); }
+      if (buttons.length) { const row = make("div", { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "center", maxWidth: "100%" }, controlsEl); buttons.forEach(b => button(row, b, b.wide ? { maxWidth: "70vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : null)); }
     },
     chip(text, clear) {
       chipEl.replaceChildren();
