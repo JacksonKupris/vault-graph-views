@@ -15,7 +15,7 @@ export function checks(name) {
 }
 
 // ---- the dev page (dist/dev.html) in headless Chrome, for every test that needs a real page.
-//   const page = await openDev({ mobile })   builds first. null when this computer has no Chrome: the test calls skip(name).
+//   const page = await openDev({ mobile })   builds first (run.js builds once for all and sets VGV_BUILT). null when this computer has no Chrome: the test calls skip(name).
 //   page.ev · send · waitFor · close         cdp.cjs's own
 //   page.mount(view, inputs, data)           mounts again; returns the error message, or null
 //   page.click(p) · drag(a, b) · tap(p)      a real mouse press at { x, y } (client pixels), a real drag, a real finger
@@ -30,13 +30,13 @@ export function checks(name) {
 import fs from "node:fs";
 import path from "node:path";
 import cdp from "./cdp.cjs";
-import { build } from "../build.js";
+import { build, DIST } from "../build.js";
 
 const shotsAt = process.argv.indexOf("--shots"), SHOTS = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 export const skip = name => { console.log(`SKIPPED - ${name}: no Chrome found (set CHROME_PATH). Nothing on the page is tested.`); process.exit(0); };
 
 export async function openDev(o = {}) {
-  const built = await build();
+  const built = process.env.VGV_BUILT ? { dev: path.join(DIST, "dev.html") } : await build();
   const tab = await cdp.open({ html: fs.readFileSync(built.dev, "utf8"), mobile: !!o.mobile });
   if (!tab) return null;
   const { ev, send } = tab;
