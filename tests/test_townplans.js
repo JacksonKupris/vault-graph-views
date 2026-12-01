@@ -20,7 +20,7 @@ const apart = (a, b) => [a, b].some(p => [0, 1].some(i => {
 
 // every rule a town keeps; returns what broke, as short lists
 function broken(plan, ask) {
-  const town = townPlan(plan, ask), bad = { count: [], touching: [], outside: [], onStreet: [], inWater: [], name: [], overlap: [], bounds: [] };
+  const town = townPlan(plan, ask), bad = { count: [], touching: [], outside: [], onStreet: [], inWater: [], name: [], nameFar: [], overlap: [], bounds: [] };
   const all = [];
   town.blocks.forEach((b, i) => {
     if (b.lots.length !== ask[i].n || !!b.hall !== ask[i].hall) bad.count.push([i, b.lots.length, ask[i].n]);
@@ -40,6 +40,9 @@ function broken(plan, ask) {
   town.blocks.forEach((b, i) => {
     const [x, , z] = b.nameAt;
     if (all.some(t => t.d === i && Math.hypot(t.x - x, t.z - z) < t.w / 2 + 1.4)) bad.name.push(i);
+    // a name reads as its district's: no other district's building is nearer to it than its own
+    const nearest = own => all.filter(t => (t.d === i) === own).reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.z - z)), Infinity);
+    if (nearest(true) > nearest(false)) bad.nameFar.push([i, +nearest(true).toFixed(1), +nearest(false).toFixed(1)]);
     // a district's ground is its own: no other district's building stands on it
     if (all.some(t => t.d !== i && inPoly(b.poly, t.x, t.z))) bad.overlap.push(i);
   });
@@ -90,12 +93,22 @@ const left = brasilia.blocks.filter(b => b.centre[0] < brasilia.centre[0]).lengt
 ok(Math.abs(left * 2 - VAULT.length) <= 3, `Brasília: the districts share two wings (${left} and ${VAULT.length - left})`);
 ok(brasilia.bounds.x[1] - brasilia.bounds.x[0] > (brasilia.bounds.z[1] - brasilia.bounds.z[0]) * 1.6, "Brasília: the wings spread wide");
 same("Brasília: nothing stands on the middle avenue", brasilia.blocks.flatMap(b => b.lots).filter(l => Math.abs(l.x - brasilia.centre[0]) < 2.5).length, 0);
+const byAvenue = Math.max(...brasilia.blocks.flatMap(b => b.lots).filter(l => Math.abs(l.x - brasilia.centre[0]) < 14).map(l => l.z));
+const avenueEnd = Math.max(...brasilia.roads.filter(r => r.d === -1 && r.pts.length === 2).flatMap(r => r.pts.map(p => p[1])));
+ok(avenueEnd <= byAvenue + 4, `Brasília: the avenue stops with the town, no long empty run in front (${avenueEnd.toFixed(1)}, buildings to ${byAvenue.toFixed(1)})`);
+ok(old.monument.length >= 2, "Siena: its tall tower stands on the square");
 ok(brasilia.monument.length >= 3, "Brasília: its twin towers stand at the end of the avenue");
 // whatever a plan builds as a landmark stands clear of every building
-for (const [p, t] of [["Paris", radial], ["Edo", edo], ["Brasília", brasilia]]) same(`${p}: the landmark touches no building`, t.monument.filter(([x, , z, sx, , sz]) => t.blocks.some(b => [...b.lots, b.hall].some(l => l && Math.abs(l.x - x) < (sx + 1.4) / 2 && Math.abs(l.z - z) < (sz + 1.4) / 2))).length, 0);
+for (const [p, t] of [["Paris", radial], ["Siena", old], ["Edo", edo], ["Brasília", brasilia]]) same(`${p}: the landmark touches no building`, t.monument.filter(([x, , z, sx, , sz]) => t.blocks.some(b => [...b.lots, b.hall].some(l => l && Math.abs(l.x - x) < (sx + 1.4) / 2 && Math.abs(l.z - z) < (sz + 1.4) / 2))).length, 0);
 same("Wards: each ward has its own green square with its hall in it", wards.blocks.filter(b => b.hall && !wards.greens.some(g => inPoly(g.poly, b.hall.x, b.hall.z))).length, 0);
 ok(wards.greens.length >= VAULT.length, `Wards: ${wards.greens.length} squares for ${VAULT.length} wards`);
-ok(old.roads.some(r => bends(r) > 20), "Old town: a lane winds through a quarter");
+// Siena: three long streets leave the main square and wind outwards, the districts strung along them, a tower on the square
+const ridges = old.roads.filter(r => r.d === -1 && along(r.pts).length > 20 && String(r.pts[0]) !== String(r.pts[r.pts.length - 1]) && Math.hypot(r.pts[0][0] - old.centre[0], r.pts[0][1] - old.centre[1]) < 6);
+same("Siena: three main streets meet at the square", ridges.length, 3);
+const turns = r => new Set(r.pts.slice(2).map((p, i) => { const [a, b] = [r.pts[i], r.pts[i + 1]]; return Math.sign(Math.round(((b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0])) * 1000)); }).filter(Boolean)).size;
+same("Siena: each winds both ways", ridges.map(turns), [2, 2, 2]);
+same("Siena: every district lies along one of them", old.blocks.filter(b => !b.lots.length || Math.min(...ridges.map(r => offLine(r.pts, ...b.centre))) > 3).length, 0);
+same("Siena: the square is open", old.blocks.flatMap(b => [...b.lots, b.hall]).filter(l => l && Math.hypot(l.x - old.centre[0], l.z - old.centre[1]) < 6).length, 0);
 // walking a street: its length, and where a distance along it falls and which way it heads there
 const way = along([[0, 0], [3, 0], [3, 4]]);
 same("a street's length is the sum of its stretches", way.length, 7);

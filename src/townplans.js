@@ -9,6 +9,13 @@
 export const PITCH = 2.4;   // from one building to the next
 const APRON = 1.3;          // clear ground at a district's front, for its name
 const TAU = Math.PI * 2;
+// a name down the middle of a district built round (x, z): the first spot beyond its own buildings on that line, so it
+// never drifts to a neighbour when the front of the district is still empty
+const CLEAR = 2.6;   // from a name to the middle of a building
+const nameSpot = (x, own) => {
+  const built = own.filter(Boolean), near = built.filter(l => Math.abs(l.x - x) < CLEAR);
+  return [x, 0, near.length ? Math.max(...near.map(l => l.z + Math.sqrt(CLEAR ** 2 - (l.x - x) ** 2))) : Math.max(...built.map(l => l.z)) + CLEAR];
+};
 
 // ---------- the ground, as plain geometry ----------
 export const turn = (x, z, a, lx, lz) => [x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a)];
@@ -111,7 +118,8 @@ function ward({ n, hall }) {
     const mid = h + PITCH / 2, reach = mid - PITCH, count = reach < 0 ? 0 : Math.floor((reach * 2) / PITCH) + 1, outward = rows % 2 === 1;
     // back, left, right, front: the side nearest the name fills last
     for (const [side, a] of [[[0, -1], 0], [[-1, 0], Math.PI / 2], [[1, 0], -Math.PI / 2], [[0, 1], Math.PI]]) for (let i = 0; i < count && lots.length < n; i++) {
-      const t = (i - (count - 1) / 2) * PITCH;
+      // from the middle of the side outwards, so a part-filled side faces the square squarely
+      const t = (count % 2 ? Math.ceil(i / 2) * (i % 2 ? 1 : -1) : (Math.floor(i / 2) + 0.5) * (i % 2 ? -1 : 1)) * PITCH;
       lots.push({ x: side[0] ? side[0] * mid : t, z: side[1] ? side[1] * mid : t, a: outward ? a + Math.PI : a });
     }
     h += PITCH; rows++;
@@ -137,7 +145,7 @@ function wards(ask) {
     for (const [w, d] of row.list) {
       const x = left + w.half, z = back + (row.deep - deep(w)) / 2 + w.half; left += wide(w);
       const move = l => l && { x: l.x + x, z: l.z + z, a: l.a };
-      blocks[d] = { lots: w.lots.map(move), hall: move(w.hall), poly: rect(x - w.half, z - w.half, x + w.half, z + w.front), centre: [x, z], nameAt: [x, 0, z + w.front - 0.1] };
+      blocks[d] = { lots: w.lots.map(move), hall: move(w.hall), poly: rect(x - w.half, z - w.half, x + w.half, z + w.front), centre: [x, z], nameAt: nameSpot(x, [...w.lots.map(move), move(w.hall)]) };
       greens.push({ poly: rect(x - w.green, z - w.green, x + w.green, z + w.green), d });
       for (const s of w.streets) roads.push({ pts: closed(rect(x - s, z - s, x + s, z + s)), w: 1.1, d });
     }
@@ -161,33 +169,75 @@ function pack(radii, gap, squash = 1) {
   return at;
 }
 
-// ---------- old town: round quarters packed together, a lane winding out from each one's hall (Italian hill towns) ----------
-function quarter({ n, hall }) {
-  const GAP = 3.5, lots = [], lane = [];
-  const radius = t => 2.7 + (GAP * t) / TAU;
-  let t = 0, last = radius(0);
-  while (lots.length < n) {
-    const r = radius(t);
-    lots.push({ x: r * Math.sin(t), z: r * Math.cos(t), a: t + Math.PI }); last = r;
-    t += 2.55 / (r - 0.35);
-  }
-  for (let s = 0; s <= t; s += 0.15) { const r = radius(s) + GAP / 2; lane.push([r * Math.sin(s), r * Math.cos(s)]); }
-  // the lane's outer turn stays inside the wall, and the wall leaves the name its room
-  const core = last + GAP / 2 + 0.5;
-  return { lots, hall: hall ? { x: 0, z: 0, a: 0 } : null, lane: lane.filter(([x, z]) => Math.hypot(x, z) <= core), r: core + APRON };
-}
+// ---------- old town: three ridge streets winding out from the main square, the quarters strung along them (Siena) ----------
 function oldtown(ask) {
-  const made = ask.map(quarter), at = pack(made.map(q => q.r), 0.7, 1.8), blocks = [], roads = [], greens = [];
-  made.forEach((q, d) => {
-    const [x, z] = at[d];
-    const move = l => l && { x: l.x + x, z: l.z + z, a: l.a };
-    // an uneven wall: bumps outward only, so nothing inside it is cut off
-    const poly = ring(x, z, q.r, 30, i => 0.25 * Math.abs(Math.sin(i * 2.3 + d)));
-    blocks.push({ lots: q.lots.map(move), hall: move(q.hall), poly, centre: [x, z], nameAt: [x, 0, z + q.r - 0.1] });
-    roads.push({ pts: q.lane.map(([lx, lz]) => [lx + x, lz + z]), w: 1, d });
-    greens.push({ poly: ring(x, z, 1.3, 14), d });
+  const SQUARE = 5.5, NAME = 1.8, GAP = 6, END = 2.4, APART = 2.56, STREET = 1.1, BACK = 1.9, WAVE = 36;
+  const total = ask.reduce((s, d) => s + d.n + 1, 0), pairs = Math.max(1, Math.min(3, Math.round(Math.sqrt(total) / 8)));
+  // rows either side of a ridge street, in pairs with a back lane between one pair and the next
+  const offsets = [], backs = [];
+  for (let k = 0, o = STREET / 2 + 1.1; k < pairs; k++) {
+    offsets.push(o, o + 2.65);
+    if (k + 1 < pairs) backs.push(o + 2.65 + BACK);
+    o += 2.65 + BACK * 2;
+  }
+  const half = offsets[offsets.length - 1] + 1.5, bend = (WAVE * WAVE) / (4 * Math.PI * Math.PI * half * 2);
+  // an arm: a distance s out from the square along a wavy line, and o to its left
+  const arm = heading => {
+    const out = [Math.sin(heading), Math.cos(heading)], side = [out[1], -out[0]];
+    const at = (s, o = 0) => {
+      const p = ((s - SQUARE) / WAVE) * TAU, w = bend * Math.sin(p), slope = (bend * TAU * Math.cos(p)) / WAVE, run = Math.hypot(1, slope);
+      const nx = (side[0] - out[0] * slope) / run, nz = (side[1] - out[1] * slope) / run;
+      return [out[0] * s + side[0] * w + nx * o, out[1] * s + side[1] * w + nz * o];
+    };
+    return { at, end: SQUARE, line: [], lots: [] };
+  };
+  const arms = [Math.PI, Math.PI / 3, -Math.PI / 3].map(arm);
+  const trace = (a, to) => { const pts = []; for (let s = SQUARE - 1; s < to; s += 0.6) pts.push(a.at(s)); pts.push(a.at(to)); return pts; };
+  for (const a of arms) a.guide = trace(a, SQUARE + total * 3 + 40);
+  const blocks = [], roads = [], greens = [], lanes = [], all = [];
+  const farFrom = (x, z) => all.every(l => Math.hypot(l.x - x, l.z - z) >= APART);
+  ask.forEach(({ n, hall }, d) => {
+    const a = arms.reduce((best, next) => (next.end < best.end - 0.01 ? next : best)), others = arms.filter(o => o !== a);
+    const from = a.end + GAP, need = n + (hall ? 1 : 0), lots = [];
+    // a cross lane in the gap before the quarter, bending as it leaves the street, as far as the houses let it
+    for (const way of [-1, 1]) {
+      const pts = [a.at(a.end + 2)];
+      for (let o = 0.7; o <= half; o += 0.7) {
+        const [x, z] = a.at(a.end + 2 + 0.7 * Math.sin(o / 2.5), way * o);
+        if (!farFrom(x, z) || others.some(b => offLine(b.guide, x, z) < half)) break;
+        pts.push([x, z]);
+      }
+      if (pts.length > 2) { lanes.push(pts); roads.push({ pts, w: 0.9, d }); }
+    }
+    let to = from;
+    for (let s = from; lots.length < need && s < from + need * 3 + 200; s += 0.15) for (const [row, o] of offsets.entries()) for (const way of [-1, 1]) {
+      if (lots.length >= need) break;
+      const [x, z] = a.at(s, way * o), [fx, fz] = a.at(s);
+      if (!farFrom(x, z) || offLine(a.guide, x, z) < STREET / 2 + 0.9 || lanes.some(l => offLine(l, x, z) < 1.4)) continue;
+      if (Math.hypot(x, z) < SQUARE + 1.8 || backs.some(b => Math.abs(offLine(a.guide, x, z) - b) < 1.4)) continue;
+      if (others.some(b => offLine(b.guide, x, z) - offLine(a.guide, x, z) < 2.8)) continue;
+      const lot = { x, z, a: Math.atan2(fx - x, fz - z), s, row };
+      lots.push(lot); all.push(lot); to = s;
+    }
+    a.end = to;
+    // this quarter's ground, as wide as the arm but never past half way to another arm
+    const reach = (s, way) => { let o = 0; while (o + 0.4 <= half) { const [x, z] = a.at(s, way * (o + 0.4)); if (others.some(b => offLine(b.guide, x, z) < o + 0.4)) break; o += 0.4; } return a.at(s, way * o); };
+    const marks = []; for (let s = from - END; s < to + END; s += 0.8) marks.push(s); marks.push(to + END);
+    const poly = [...marks.map(s => reach(s, 1)), ...[...marks].reverse().map(s => reach(s, -1))];
+    for (const o of backs) for (const way of [-1, 1]) {
+      const pts = marks.filter(s => s >= from - 1 && s <= to + 1).map(s => a.at(s, way * o)).filter(([x, z]) => others.every(b => offLine(b.guide, x, z) > o + 1));
+      if (pts.length > 2) roads.push({ pts, w: 0.9, d });
+    }
+    // the hall nearest the square; then the front rows, and the middle of each, for the buildings most relied on
+    const mid = (from + to) / 2, [first, ...rest] = lots, ordered = (hall ? rest : lots).sort((p, q) => p.row - q.row || Math.abs(p.s - mid) - Math.abs(q.s - mid));
+    const bare = l => l && { x: l.x, z: l.z, a: l.a };
+    blocks[d] = { lots: ordered.map(bare), hall: hall ? bare(first) : null, poly, centre: a.at(mid), nameAt: (([x, z]) => [x, 0, z])(a.at(from - NAME)) };
   });
-  return { blocks, roads: roads.filter(r => r.pts.length > 1), water: [], greens, centre: at[0] || [0, 0] };
+  const streets = arms.filter(a => a.end > SQUARE).map(a => ({ pts: trace(a, a.end + END), w: STREET, d: -1 }));
+  // the paved square, shell shaped in the real town, with its tall brick tower at the front
+  const paving = [[1.4, 2.8], [4.2, 2.8]].map(([r, w]) => ({ pts: closed(ring(0, 0, r, 36)), w, d: -1 }));
+  const monument = [[0, 4.5, 3.6, 0.9, 9, 0.9, "#b0603a"], [0, 9.4, 3.6, 1.3, 0.9, 1.3, "#e8e4da"], [0, 10.3, 3.6, 0.7, 0.9, 0.7, "#b0603a"]];
+  return { blocks, roads: [...streets, ...paving, ...roads], water: [], greens, monument, centre: [0, 0] };
 }
 
 // ---------- spiral: districts follow one another outwards from a castle, a moat beside them (Edo) ----------
@@ -260,7 +310,7 @@ function villageRings(ask) {
   const blocks = [], roads = [], greens = [];
   const settle = (d, x, z, inward, way) => {
     const c = made[d], place = l => ({ x: x + l.r * Math.sin(inward + l.p), z: z + l.r * Math.cos(inward + l.p), a: inward + l.a });
-    blocks[d] = { lots: c.lots.map(place), hall: c.hall ? { x, z, a: inward } : null, poly: ring(x, z, c.r, 40), centre: [x, z], nameAt: [x, 0, z + c.r - 0.1] };
+    blocks[d] = { lots: c.lots.map(place), hall: c.hall ? { x, z, a: inward } : null, poly: ring(x, z, c.r, 40), centre: [x, z], nameAt: nameSpot(x, [...c.lots.map(place), c.hall && { x, z }]) };
     greens.push({ poly: ring(x, z, 1.4, 16), d });
     for (const lane of c.lanes) roads.push({ pts: closed(ring(x, z, lane, 36)), w: 0.9, d });
     if (way > 2) roads.push({ pts: [2, way].map(s => [x + s * Math.sin(inward), z + s * Math.cos(inward)]), w: 0.9, d });
@@ -302,19 +352,19 @@ function wings(ask) {
     for (let j = 2; j < K / 2; j += 2) for (const face of [1, -1]) { const o = face * (offset(j) - PITCH / 2 - 0.45); if (o < front && o > back) roads.push({ pts: arc(lo, hi, o), w: 0.9, d }); }
     roads.push({ pts: [point(side * to, back), point(side * to, front - 0.4)], w: 1, d });
   });
-  const ends = [-used[1], used[0]], low = deepest + 3;
+  const ends = [-used[1], used[0]], low = deepest + 3, near = deepest + 1;
   roads.push({ pts: arc(ends[0], ends[1], 0), w: 2, d: -1 });
-  for (const x of [-2.2, 2.2]) roads.push({ pts: [[x, -low - 6], [x, low + 6]], w: 0.9, d: -1 });
+  for (const x of [-2.2, 2.2]) roads.push({ pts: [[x, -low - 6], [x, near]], w: 0.9, d: -1 });
   // at the far end of the avenue: the twin towers on their low base, with the bridge between them
   const monument = [[-0.45, 3, -low - 5, 0.55, 6, 1.1, "#e8e4da"], [0.45, 3, -low - 5, 0.55, 6, 1.1, "#e8e4da"], [0, 0.35, -low - 5, 3.2, 0.7, 2.2, "#cfd4dc"], [0, 3.4, -low - 5, 0.5, 0.25, 0.5, "#cfd4dc"]];
-  return { blocks, roads, water: [], greens: [{ poly: rect(-1.5, 2, 1.5, low + 6), d: -1 }], monument, centre: [0, 0] };
+  return { blocks, roads, water: [], greens: [{ poly: rect(-1.5, 2, 1.5, near), d: -1 }], monument, centre: [0, 0] };
 }
 
 export const PLANS = [
   { id: "radial", name: "Paris", continent: "Europe", like: "Paris round the Arc de Triomphe: avenues fan out from a central square", build: radial },
   { id: "canals", name: "Amsterdam", continent: "Europe", like: "Amsterdam's canal belt: curved rows of houses with water between them", build: canals },
   { id: "wards", name: "Savannah", continent: "North America", like: "Savannah: each district is built round its own green square", build: wards },
-  { id: "oldtown", name: "Siena", continent: "Europe", like: "Siena's quarters: round neighbourhoods, each with a lane winding out from its hall", build: oldtown },
+  { id: "oldtown", name: "Siena", continent: "Europe", like: "Siena: three ridge streets wind out from the main square, the quarters strung along them", build: oldtown },
   { id: "spiral", name: "Edo", continent: "Asia", like: "Edo, old Tokyo: streets and moats spiral out from the castle", build: spiral },
   { id: "rings", name: "Ba-ila", continent: "Africa", like: "a Ba-ila village in Zambia: rings of houses, themselves set round one great ring", build: villageRings },
   { id: "wings", name: "Brasília", continent: "South America", like: "Brasília: superblocks along two curved wings, either side of a ceremonial avenue", build: wings },
