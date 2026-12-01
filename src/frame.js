@@ -32,7 +32,7 @@ export function makeFrame(el, t) {
   statEl.className = "vgv-stat";
   const legendEl = make("div", { display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: "11px", color: t.muted, textShadow: halo }, headEl);
   legendEl.className = "vgv-legend";
-  const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
+  const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", margin: "0 auto", maxWidth: "640px", boxSizing: "border-box", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
   cardEl.className = "vgv-insights";
   const chipEl = make("div", { display: "none", justifyContent: "center" }, headEl);
   chipEl.className = "vgv-chip";

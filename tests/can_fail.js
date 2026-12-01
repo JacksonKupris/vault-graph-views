@@ -35,6 +35,7 @@ const BREAKS = [
   { what: "the backdrop hides a mark", file: "src/occlude.js", from: "!o.visible || o.userData.backdrop", to: "!o.visible", test: "test_occlude.js" },
   { what: "the thing a mark is on hides it", file: "src/occlude.js", from: "to.length() - Math.max(0.2, r * OWN)", to: "to.length()", test: "test_occlude.js" },
   { what: "moved copies are measured where they were", file: "src/occlude.js", from: "o.boundingSphere = null; ", to: "", test: "test_occlude.js" },
+  { what: "the list runs the width of a wide screen", file: "src/frame.js", from: "maxWidth: \"640px\", ", to: "", test: "test_marks.js" },
   { what: "every marked note gets a ring", file: "src/frame.js", from: "shown.length < MOST && ", to: "", test: "test_marks.js" },
   { what: "a click on a match doesn't move Cas9 to it", file: "src/scenes/cas9.js", from: `if (L.hits.get(k.id) === "hit") { siteId = k.id; relayout(); } else words(); onOpen(k.id);`, to: "words(); onOpen(k.id);", test: "test_cas9.js" },
   { what: "pressing a note's name on the fold opens it without selecting it", file: "src/scenes/genome.js", from: "function open(id) { selected = id; shown = null;", to: "function open(id) { shown = null;", test: "test_genome.js" },
