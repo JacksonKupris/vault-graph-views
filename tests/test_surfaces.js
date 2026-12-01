@@ -51,17 +51,16 @@ const entry = `
   const stageOf = () => { const el = document.createElement("div"); el.style.cssText = "width:400px;height:400px"; document.body.appendChild(el); return [makeStage(el, { bg: "#101014" }, { fog: false, quality: "plain", lit: true }), el]; };
   // a slab seen from above, scaled from a unit box, from one fixed place: the brightness along its middle line
   window.slab = async (kind, width) => {
-    const [stage, el] = stageOf(), material = surface(stage.material("matte", "#c0c0c0"), kind);
+    const [stage, el] = stageOf(), matte = stage.material("matte", "#c0c0c0"), material = kind ? surface(matte, kind) : matte;
     const box = new Mesh(new BoxGeometry(1, 1, 1), material); box.scale.set(width, 1, width); stage.scene.add(box);
     stage.orbit(0, 1.5707, 40);   // no fit(): the camera stays put whatever the slab's size
     const p = await pixels(stage), row = [];
     for (let i = p.w * 0.3; i < p.w * 0.7; i++) row.push(p.d[((p.h >> 1) * p.w + Math.floor(i)) * 4]);
-    const mean = row.reduce((a, b) => a + b, 0) / row.length, spread = Math.sqrt(row.reduce((a, b) => a + (b - mean) ** 2, 0) / row.length);
     // the picture the material drew, as the page sees it: the same for the same kind every time
     let sum = 0; for (let i = 0; i < p.d.length; i += 997) sum = (sum * 31 + p.d[i]) % 1000003;
-    let count = 0; material.userData.surface.addEventListener("dispose", () => count++); material.dispose();
+    let count = 0; material.userData.surface?.addEventListener("dispose", () => count++); material.dispose();
     const freed = count;   // read before the stage's own teardown frees what is left
-    stage.dispose(); el.remove(); return { spread, mean, sum, freed, row };
+    stage.dispose(); el.remove(); return { sum, freed, row };
   };
   window.kinds = () => Object.keys(SURFACES);
   window.land = async () => {
@@ -77,8 +76,11 @@ const tab = await cdp.open({ html: `<!doctype html><meta charset="utf-8"><body><
 if (!tab) skip(NAME);
 const kinds = await tab.ev("window.kinds()");
 same("the kit holds the surfaces views need", ["asphalt", "paving", "grass", "gravel", "cobble", "plaster", "water"].filter(k => !kinds.includes(k)), []);
+// the same slab with no surface: what its light alone does along the line is not texture
+const bare = await tab.ev("window.slab(null, 12)");
+const texture = row => { const d = row.map((v, i) => v - bare.row[i]), mean = d.reduce((a, b) => a + b, 0) / d.length; return Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / d.length); };
 const flat = [];
-for (const kind of kinds) { const s = await tab.ev(`window.slab("${kind}", 12)`); if (!(s.spread > 1.5)) flat.push([kind, +s.spread.toFixed(2)]); same(`${kind}: freed with its material`, s.freed, 1); }
+for (const kind of kinds) { const s = await tab.ev(`window.slab("${kind}", 12)`), t = texture(s.row); console.log(`  ${kind}: ${t.toFixed(2)}`); if (!(t > 1.5)) flat.push([kind, +t.toFixed(2)]); same(`${kind}: freed with its material`, s.freed, 1); }
 same("every surface shows a texture, not a flat colour", flat, []);
 const a = await tab.ev(`window.slab("paving", 12)`), b = await tab.ev(`window.slab("paving", 12)`);
 same("a surface is drawn the same each time", a.sum, b.sum);
