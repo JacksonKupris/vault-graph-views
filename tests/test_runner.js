@@ -19,6 +19,20 @@ same("four shards together hold every file once", parts.flat().sort(), all);
 ok(parts.every(p => p.length), "no shard is empty");
 for (const bad of ["--shard=5/4", "--shard=0/4", "--jobs=0", "--jobs=x", "--nonsense"]) ok(run(bad).status !== 0, `${bad} is refused`);
 
+// the parts are even by time: one slow file gets a part to itself, and --times reads the seconds back from a run's log
+const timed = fs.mkdtempSync(path.join(os.tmpdir(), "vgv-times-"));
+try {
+  for (const f of "abcde") fs.writeFileSync(path.join(timed, `test_${f}.js`), `console.log("ok - ${f}");`);
+  const log = path.join(timed, "run.log"), shardOf = i => lines(run(`--dir=${timed}`, "--list", `--shard=${i}/2`).stdout);
+  fs.writeFileSync(log, "x time test_c.js 100.5\ntime test_a.js 1\ntime test_b.js 2\n2026 time test_d.js 3\ntime test_gone.js 9\n");
+  same("--times writes the file", run(`--dir=${timed}`, `--times=${log}`).status, 0);
+  same("only files that exist are kept", JSON.parse(fs.readFileSync(path.join(timed, "times.json"), "utf8")), { "test_a.js": 1, "test_b.js": 2, "test_c.js": 100.5, "test_d.js": 3 });
+  same("the slow file has a part to itself", [shardOf(1), shardOf(2)], [["test_c.js"], ["test_a.js", "test_b.js", "test_d.js", "test_e.js"]]);
+  ok(/^time test_a\.js \d/m.test(run(`--dir=${timed}`).stdout), "a run says how long each file took");
+  fs.writeFileSync(log, "nothing here");
+  ok(run(`--dir=${timed}`, `--times=${log}`).status !== 0, "a log with no times is refused");
+} finally { fs.rmSync(timed, { recursive: true, force: true }); }
+
 // made-up tests in a folder of their own: two that each wait for the other pass only if they run at the same time
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vgv-runner-"));
 const meet = (me, other) => `const fs = require("fs"), at = n => require("path").join(__dirname, n);
