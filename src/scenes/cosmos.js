@@ -5,6 +5,8 @@
 //                 · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //                 a body's `name`, when the host gives one, is what it is called
+//   inputs.proposals [{ type, target, name, kind, count }] bodies the host would add; Populate lists those the sky has no body for
+//   and adds them all at once (onAction("add-body") for each); Arrange puts every body on its own orbit (onAction("move-body", { id, orbit: null }))
 //   inputs.declined [{ from, to }] suggested links the person has declined, kept by the host so they stay gone
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
 //   onAction("move-body", { id, orbit }) when a body was dragged to a new orbit (null: the move was undone); saved as that
@@ -50,7 +52,7 @@ const KIND = { star: "Star", planet: "Planet", binary: "Pair", blackhole: "Black
 const CAPTURE = 360;   // a planet let go this near a star circles it
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
-const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
+const PACE = 60, SPEEDS = [0.25, 0.5, 1, 2, 4], LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
 // the grid: how far a pull dips it, how broad a dip is, the deepest it goes, the gap under the lowest orbit, and its fineness
 const WELL = 240, SOFT = 55, DEEPEST = 480, UNDER = 40, GRID = { lines: 37, points: 72 };
 
@@ -300,6 +302,7 @@ export const cosmos = {
     let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, moonMesh = null, health = new Map(), wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
     let held = null, last = null;   // the body being dragged · the last change to the sky: what to say, and how to undo it
     let adding = null;              // null · "choose" a body to add · the one being placed
+    let populating = false, pace = 1;   // the list of proposed bodies is open · how fast the sky moves, a multiple of normal
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.name ? b.name : b.type === "blackhole" ? (staleHole(b) ? "Stale notes" : "Black hole") : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target).replace(/^tag:/, "#"));
@@ -825,14 +828,42 @@ export const cosmos = {
         });
         return;
       }
+      if (populating) {
+        const list = proposed(), shown = list.slice(0, 5).map(p => `${p.kind || KIND[p.type]}: ${clip(p.name || String(p.target), 28)}${p.count ? ` · ${plural(p.count, "note")}` : ""}`);
+        frame.controls({ lines: [plural(list.length, "body", "bodies") + " proposed", ...shown, ...(list.length > shown.length ? [`and ${list.length - shown.length} more`] : [])], buttons: [
+          { label: "Add all", title: "Add every proposed body", run: populate, off: !list.length }, { label: "Cancel", title: "Cancel", run: () => { populating = false; controls(); } }] });
+        return;
+      }
       if (b) buttons.push({ label: "Remove", title: "Remove this body", run: () => remove(b.id) });
-      else if (!only && offers(data, L.asked).length) buttons.push({ label: "Add body", title: "Add a body", run: () => { adding = "choose"; last = null; controls(); } });
+      else if (!only) {
+        if (offers(data, L.asked).length) buttons.push({ label: "Add body", title: "Add a body", run: () => { adding = "choose"; last = null; controls(); } });
+        if (proposed().length) buttons.push({ label: "Populate", title: "Add bodies for the maps and tags that have none", run: () => { populating = true; last = null; controls(); } });
+        if (L.bodies.length > 1) buttons.push({ label: "Arrange", title: "Put every body back on its own orbit", run: arrangeAll });
+      }
+      if (motion) buttons.push({ label: `Speed ${pace}×`, title: "Change how fast the sky moves", run: () => { pace = SPEEDS[(SPEEDS.indexOf(pace) + 1) % SPEEDS.length]; controls(); } });
       if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
       if (last) buttons.unshift({ label: "Undo", title: "Put it back", run: () => { const { undo } = last; last = null; undo(); } });
       const about = only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes, or drag a body to move it";
       frame.controls({ lines: [last ? last.said : about], buttons });
     }
-    function pick(id) { focus = id === focus ? null : id; last = adding = null; draw(); invalidate(); }
+    function pick(id) { focus = id === focus ? null : id; last = adding = null; populating = false; draw(); invalidate(); }
+    // what the host proposes that the sky has no body for yet
+    const proposed = () => (given.proposals || []).filter(p => !L.asked.some(b => b.type === p.type && JSON.stringify(b.target) === JSON.stringify(p.target)));
+    // every proposed body at once, one Undo for the lot
+    function populate() {
+      const made = proposed().map((p, i) => ({ id: "b" + Date.now().toString(36) + i, type: p.type, target: p.target })), ids = new Set(made.map(b => b.id));
+      populating = false;
+      last = { said: `Added ${plural(made.length, "body", "bodies")}`, undo: () => { show(reshape(L, data, { ...given, bodies: L.asked.filter(b => !ids.has(b.id)) })); ids.forEach(id => onAction("remove-body", { id })); } };
+      show(reshape(L, data, { ...given, bodies: [...L.asked, ...made] }));
+      made.forEach(body => onAction("add-body", { body }));
+    }
+    // every body back on the orbit the layout gives it, a saved orbit forgotten
+    function arrangeAll() {
+      const was = L.asked, moved = was.filter(b => b.orbit);
+      last = { said: "Arranged the sky", undo: () => { show(reshape(L, data, { ...given, bodies: was })); moved.forEach(b => onAction("move-body", { id: b.id, orbit: b.orbit })); } };
+      show(reshape({ asked: [], byBody: new Map(), notes: [], t: L.t }, data, { ...given, bodies: was.map(({ orbit, ...rest }) => rest) }));
+      moved.forEach(b => onAction("move-body", { id: b.id, orbit: null }));
+    }
     // the sky with other bodies in it, drawn
     function show(next) {
       L = next; given.bodies = L.asked;
@@ -903,7 +934,7 @@ export const cosmos = {
       };
     }
     const offer = () => L.worms.find(w => w.id === chosen) || null;
-    function choose(id) { last = adding = null; chosen = id === chosen ? null : id; if (chosen) frame.card(false); draw(); invalidate(); }
+    function choose(id) { last = adding = null; populating = false; chosen = id === chosen ? null : id; if (chosen) frame.card(false); draw(); invalidate(); }
     // what the host remembers as declined, and what was dealt with here since it last said
     const rework = () => { L.worms = wormsOf(data, L, [...(given.declined || []), ...dealt]); };
     // the chosen suggestion goes to the host, its tunnel closes and the next one is offered
@@ -1011,10 +1042,10 @@ export const cosmos = {
           const at = (id, p, r) => { const q = project(stage, stage3(p)); return q && { id, x: q.x, y: q.y, r: r * SCALE * q.px }; };
           return { width, ...room, spots: [...L.bodies.map(b => at(b.id, bodyAt(L, b.id), BODY_R[b.type] || 0)), L.cloud && at("cloud", L.cloud.p, L.cloud.r / 2)].filter(Boolean), count: L.bodies.length + (L.cloud ? 1 : 0) };
         },
-        rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
+        pace: () => pace, rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over || held) return;
-        step(L, dt * PACE);
+        step(L, dt * PACE * pace);
         for (const { g } of moving) {
           if (g.userData.disc) g.userData.disc.rotation.z -= dt * 0.5;
           const sun = g.userData.sun;
