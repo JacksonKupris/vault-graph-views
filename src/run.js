@@ -59,7 +59,8 @@ export function runScene(el, def, o) {
   const rayAt = (x, y) => { const b = stage.canvas.getBoundingClientRect(); orbit.apply(); return stage.ray(x - b.left, y - b.top); };
   const orbit = makeOrbit(stage, {
     ...def.home, onChange: invalidate,
-    onClick(x, y) { const k = keyAt(x, y); if (k) { scene.click(k); unrest(); invalidate(); } },
+    // a scene waiting for a place in the sky takes the press first: press(ray) answers true when it used it
+    onClick(x, y) { if (scene.press && scene.press(rayAt(x, y))) { unrest(); invalidate(); return; } const k = keyAt(x, y); if (k) { scene.click(k); unrest(); invalidate(); } },
     // a scene whose things can be moved takes the drag: grab(key, ray) answers { move(ray), drop(), cancel() }
     onGrab(x, y) {
       const k = scene.grab && keyAt(x, y), held = k && scene.grab(k, rayAt(x, y));

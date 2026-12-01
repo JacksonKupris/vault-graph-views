@@ -92,14 +92,43 @@ const FIRST_MAPS = 6;
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// A vault's first sky: a star on each of its biggest maps and a black hole for the notes long untouched.
-export function firstSky(data) {
+// the maps that list notes, biggest first
+function bigMaps(data) {
   const listed = new Map();
   for (const l of data.links) if (l.kind === "moc") listed.set(l.source, (listed.get(l.source) || 0) + 1);
-  const stars = data.nodes.filter(n => n.moc && listed.get(n.id)).sort((a, b) => listed.get(b.id) - listed.get(a.id) || byText(a.id, b.id))
-    .slice(0, FIRST_MAPS).map(n => ({ id: "star:" + n.id, type: "star", target: n.id }));
-  const stale = staleOf(data), old = data.nodes.filter(stale).map(n => n.id).sort(byText);
+  return data.nodes.filter(n => n.moc && listed.get(n.id)).sort((a, b) => listed.get(b.id) - listed.get(a.id) || byText(a.id, b.id)).map(n => n.id);
+}
+const longUntouched = data => data.nodes.filter(staleOf(data)).map(n => n.id).sort(byText);
+
+// A vault's first sky: a star on each of its biggest maps and a black hole for the notes long untouched.
+export function firstSky(data) {
+  const stars = bigMaps(data).slice(0, FIRST_MAPS).map(id => ({ id: "star:" + id, type: "star", target: id }));
+  const old = longUntouched(data);
   return old.length ? [...stars, { id: "hole", type: "blackhole", target: "stale", matches: old }] : stars;
+}
+
+const PROJECT = "project/";
+// What could be added: for each kind, one body that would hold something and is not in the sky yet. A star or a pair
+// takes the biggest maps without a star, a planet the project tag on the most notes, a black hole the notes long untouched.
+export function offers(data, bodies) {
+  const starred = new Set(bodies.flatMap(b => (b.type === "star" || b.type === "binary" ? [].concat(b.target) : [])));
+  const maps = bigMaps(data).filter(id => !starred.has(id));
+  const circled = new Set(bodies.filter(b => b.type === "planet").map(b => b.target)), tags = new Map();
+  for (const n of data.nodes) for (const t of n.tags || []) if (t.startsWith(PROJECT) && !circled.has("tag:" + t)) tags.set(t, (tags.get(t) || 0) + 1);
+  const tag = [...tags].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0];
+  const old = bodies.some(b => b.type === "blackhole" && b.target === "stale") ? [] : longUntouched(data);
+  const taken = new Set(bodies.map(b => b.id));
+  return [
+    maps.length && { type: "star", target: maps[0] },
+    tag && { type: "planet", target: "tag:" + tag[0] },
+    maps.length > 1 && { type: "binary", target: maps.slice(0, 2) },
+    old.length && { type: "blackhole", target: "stale", matches: old },
+  ].filter(Boolean).map(b => {
+    const base = b.type + ":" + [].concat(b.target).join("+");
+    let id = base;
+    for (let i = 2; taken.has(id); i++) id = base + " " + i;
+    return { id, ...b };
+  });
 }
 
 // body id -> { parent, gm (what holds it), p and v (from its parent), at (from the core) }. Stars and pairs share

@@ -3,7 +3,8 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf, moveBody } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf, moveBody, addBody, reshape } from "../src/scenes/cosmos.js";
+import { offers } from "../src/sky.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -131,6 +132,30 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   same("let go far from every star it circles the core", free.parent, null);
   const on = moveBody(W, "p", bodyAt(W, "s"));
   ok(off(bodyAt(W, "p"), bodyAt(W, "s")) >= 20 && on.v.every(Number.isFinite), "let go on a star it sits beside it");
+}
+// adding and removing bodies: the rest of the sky carries on from where it is
+{
+  const nodes = [note("map", { moc: true }), note("two", { moc: true }), note("a", { tags: ["project/x"] }), note("b", { tags: ["project/x"] }), note("old", { age: 900 })];
+  const links = [link("map", "a", "moc"), link("two", "b", "moc")], d = { ...data, nodes, links }, off = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+  const bodies = [{ id: "s", type: "star", target: "map" }];
+  const offered = offers(d, bodies);
+  same("it offers what the sky has not got", offered.map(b => [b.type, b.target]), [["star", "two"], ["planet", "tag:project/x"], ["blackhole", "stale"]]);
+  same("a black hole comes with the notes it takes", offered[2].matches, ["old"]);
+  same("two free maps can make a pair", offers(d, []).map(b => b.type), ["star", "planet", "binary", "blackhole"]);
+  same("nothing it has already", offers(d, [...bodies, ...offered]).length, 0);
+  const other = offers(d, [{ id: offered[1].id, type: "planet", target: "words" }]).find(b => b.type === "planet");
+  ok(other && other.id !== offered[1].id, "an offered body has an id of its own");
+  const W = cosmosLayout(d, { bodies });
+  step(W, 500);
+  const star = bodyAt(W, "s"), to = [-500, 0, 260];
+  const { L: grown, body } = addBody(W, d, { bodies }, offered[0], to);
+  ok(off(bodyAt(grown, body.id), to) < 1e-6, "an added body is where it was placed");
+  ok(off(bodyAt(grown, "s"), star) < 1e-6 && grown.t === W.t, "the others carry on from where they were");
+  same("it is saved with its orbit", [grown.asked.length, !!body.orbit.p, trailsOf(grown).find(t => t.id === body.id).span], [2, true, 0]);
+  same("and takes its notes", grown.notes.filter(n => n.body === body.id).map(n => n.id), ["b"]);
+  const less = reshape(grown, d, { bodies: grown.asked.filter(b => b.id !== body.id) });
+  ok(off(bodyAt(less, "s"), star) < 1e-6 && !less.byBody.has(body.id), "removing one leaves the rest in place");
+  ok(cosmosLayout(d, { bodies: [] }).bodies.length === 0, "a sky can be emptied");
 }
 // trails: where each body has just been
 {
@@ -340,6 +365,45 @@ try {
   }
   ok(String(await page.mount("cosmos", { bodies: [{ id: "s", type: "star", target: "x", orbit: { p: [1] } }] })).includes("orbit"), "a saved orbit that is not whole is refused");
   await page.mount("cosmos"); await page.drawn();
+  // removing a body, adding one by tapping the sky, and taking either back
+  {
+    await page.mount("cosmos"); await page.drawn();
+    const ids = () => ev(`${A}.layout().bodies.map(b => b.id).sort()`), all = await ids();
+    let grip = null;
+    for (const [id] of lay.stars) { grip = await page.find("body", id); if (grip) break; }
+    await page.click(grip);
+    await ev("window.__actions.length = 0");
+    ok(await page.press("Remove this body"), "a picked body can be removed");
+    same("it goes", await ids(), all.filter(i => i !== grip.id));
+    same("the host is told", await ev("[window.__actions.slice(), window.__actionDetail]"), [["remove-body"], { id: grip.id }]);
+    ok(await page.press("Put it back"), "removing can be undone");
+    same("it is back", await ids(), all);
+    same("and the host is told", await ev("[window.__actions.at(-1), window.__actionDetail.body.id]"), ["add-body", grip.id]);
+    await page.click(await page.find("body", grip.id));
+    await page.press("Remove this body");
+    ok(await page.press("Add a body"), "a body can be added");
+    ok((await text(".vgv-controls")).includes("Star"), "a star is on offer");
+    await ev(`[...document.querySelectorAll(".vgv-controls button")].find(b => b.title.startsWith("Add a star")).click()`);
+    ok((await text(".vgv-controls")).includes("Tap the sky"), "it asks where");
+    const spot = (await page.grid()).filter(c => !c.key).sort((p, q) => Math.hypot(p.x - grip.x, p.y - grip.y - 40) - Math.hypot(q.x - grip.x, q.y - grip.y - 40))[0];
+    const view = await ev("window.__views.turn()");
+    await ev("window.__actions.length = 0");
+    await page.click(spot); await page.drawn();
+    const added = await ev("window.__actionDetail.body");
+    same("tapping the sky places it", [await ev("window.__actions.slice()"), (await ids()).length], [["add-body"], all.length]);
+    // a note may pass in front of it, so the nearest place it answers at
+    const near = Math.min(...(await page.grid(4)).filter(c => c.key && c.key.id === added.id).map(c => Math.hypot(c.x - spot.x, c.y - spot.y)));
+    ok(near < 30, `under the finger (${near.toFixed(0)}px away)`);
+    same("without turning the view", await ev("window.__views.turn()"), view);
+    ok(await page.press("Put it back"), "adding can be undone");
+    same("it goes again", [(await ids()).length, await ev("window.__actions.at(-1)")], [all.length - 1, "remove-body"]);
+    await page.press("Add a body");
+    ok(await page.press("Cancel"), "adding can be called off");
+    ok((await text(".vgv-controls")).includes("Pick a note"), "back to the sky");
+    await page.mount("cosmos", { bodies: [] }); await page.drawn();
+    ok(await page.press("Add a body"), "an emptied sky still offers to add a body");
+    await page.mount("cosmos"); await page.drawn();
+  }
   // wormholes on screen: pressing a throat offers the link, and the host does the writing
   const worms = () => ev(`${A}.worms()`), chosen = () => ev(`${A}.chosen()`), words = () => ev("document.body.innerText");
   const w0 = await worms();
