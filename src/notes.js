@@ -23,6 +23,13 @@ export const activityOf = nodes => {
 // Untouched for longer than the vault's own limit (data.quality.stale_days, 180 when the data doesn't say). A note named for a day
 // (a log, a standup) is a record of that day, so it never goes stale. The plugin's rule (VGRules.isStale) is wider: it also reads the
 // vault's record tags and folders, which the data doesn't carry.
+// each topic's map of content (the first of its maps)
+export const topicMaps = data => {
+  const maps = new Map();
+  for (const n of data.nodes) if (n.moc && !maps.has(n.cluster)) maps.set(n.cluster, n);
+  return maps;
+};
+
 export const staleOf = data => {
   const days = (data.quality && data.quality.stale_days) || 180;
   return n => !special(n) && !/\d{4}-\d{2}-\d{2}/.test(n.name || "") && (n.age || 0) > days;

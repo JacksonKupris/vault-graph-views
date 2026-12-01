@@ -3,8 +3,8 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf, moveBody, addBody, reshape } from "../src/scenes/cosmos.js";
-import { offers } from "../src/sky.js";
+import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf, moveBody, addBody, reshape, moonsOf, SIZE } from "../src/scenes/cosmos.js";
+import { offers, healthOf } from "../src/sky.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -202,6 +202,32 @@ same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "pla
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
 
 const page = await openDev();
+// health: how many of a body's notes are on their topic's map, linked to two others, and current (a third each)
+{
+  const H = {
+    nodes: [note("map", { moc: true }), note("a"), note("b", { age: 900 }), note("c", { cluster: 1 })],
+    links: [link("map", "a", "moc"), link("a", "b")], clusters: [], quality: { stale_days: 180 },
+  };
+  // a: on the map, next to the map and b, current. b: not on the map, one neighbour, stale.
+  same("a note that is mapped, linked and current is healthy", healthOf(H, ["a"]), 100);
+  same("one that is none of the three is not", healthOf(H, ["b"]), 0);
+  same("a body's health is its notes' share", healthOf(H, ["a", "b"]), 50);
+  same("a topic with no map counts that third half", healthOf(H, ["c"]), 50);
+  same("no notes, no health", healthOf(H, []), null);
+}
+// task moons: a moon for each open task of a note, six at most, circling it
+{
+  const T = cosmosLayout({ ...data, nodes: data.nodes.map(n => (n.id === "a" ? { ...n, tasks: 2 } : n.id === "loose" ? { ...n, tasks: 40 } : n.id === "map" ? { ...n, tasks: 3 } : n)) });
+  const moons = () => moonsOf(T);
+  same("a moon for each open task, six at most, none for the rest", ["a", "loose", "b", "map"].map(id => moons().filter(m => m.id === id).length), [2, 6, 0, 0]);
+  const held = T.notes.find(n => n.id === "a"), off = () => moons().filter(m => m.id === "a").map(m => dist(m.p, noteAt(T, held)));
+  ok(off().every(d => d > SIZE.note && d < SIZE.note * 4), "close round its note: " + off().map(d => d.toFixed(1)));
+  ok(dist(moons()[0].p, moons()[1].p) > SIZE.note, "apart from each other");
+  const was = moons().find(m => m.id === "a").p, from = was.map((v, i) => v - noteAt(T, held)[i]);
+  step(T, 60);
+  const now = moons().find(m => m.id === "a").p.map((v, i) => v - noteAt(T, held)[i]);
+  ok(dist(now, from) > 1, "and they go round it");
+}
 if (!page) { done(); skip(NAME); }
 const { ev } = page, V = "window.__views", A = `${V}.api`;
 const text = sel => ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).innerText || ""`);
@@ -445,6 +471,30 @@ try {
   for (const id of await ev(`${A}.layout().belt.map(k => k.id)`)) { rock = await page.find("note", id); if (rock) break; }
   ok(!!rock, "a rock is on screen to press");
   if (rock) { await ev("window.__opened = null"); await page.click(rock); same("pressing it opens that note", await ev("window.__opened"), rock.id); }
+  // health rings and task moons on the page
+  {
+    const base = await ev("window.__DATA");
+    await page.mount("cosmos"); await page.drawn();
+    const held = await ev(`${A}.layout().notes.map(n => n.id)`);
+    await page.mount("cosmos", undefined, { ...base, nodes: base.nodes.map(n => ({ ...n, tasks: held.slice(0, 40).includes(n.id) ? 3 : 0 })) }); await page.drawn();
+    const rings = await ev(`${A}.rings()`), scored = await ev(`${A}.layout().bodies.filter(b => b.type !== "blackhole" && b.type !== "repulsor" && ${A}.layout().notes.some(n => n.body === b.id)).map(b => b.id)`);
+    same("a ring round each body that holds notes, none round a black hole", rings.map(r => r.id).sort(), scored.sort());
+    ok(rings.length && rings.every(r => r.health >= 0 && r.health <= 100 && Math.abs(r.share - r.health / 100) < 0.02), "each arc as long as its body is healthy: " + JSON.stringify(rings[0]));
+    ok(rings.every(r => r.facing > 0.999), "and facing the viewer");
+    ok(rings.every(r => r.colour === (r.health >= 70 ? "#4ade80" : r.health >= 40 ? "#facc15" : "#f87171")), "coloured by how healthy");
+    const body = await page.find("body", rings[0].id);
+    ok(!!body, "a ringed body is on screen");
+    if (body) { await page.hover(body); ok((await ev("document.body.innerText")).includes(rings[0].health + "% healthy"), "its tip says how healthy it is"); }
+    ok(/ring/.test(await ev("document.body.innerText")) && /moon/.test(await ev("document.body.innerText")), "the key explains rings and moons");
+    let moon = null;
+    for (const id of held.slice(0, 40)) { moon = await page.find("moon", id); if (moon) break; }
+    ok(!!moon, "a task moon is on screen to press");
+    if (moon) { await ev("window.__opened = null"); await page.click(moon); same("pressing it opens its note", await ev("window.__opened"), moon.id); }
+    const plain = base.nodes.filter(n => held.slice(0, 40).includes(n.id) && !n.moc && !n.person && !n.ghost).length;
+    same("three moons drawn for each of those notes, none for a map", await ev(`${A}.moons()`), 3 * plain);
+    await page.shot("rings");
+    await page.mount("cosmos"); await page.drawn();
+  }
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();

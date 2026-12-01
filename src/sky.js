@@ -7,7 +7,7 @@
 //   bodies[]  { id, type: star | planet | binary | blackhole | repulsor, target, matches? }
 //             a star's target is a note id, a binary's two of them, a planet's a search; a black hole's filter is the
 //             host's rule, so the host lists the note ids that match it
-import { special, staleOf, hash } from "./notes.js";
+import { special, staleOf, hash, topicMaps } from "./notes.js";
 import { onOrbit, tiltOf } from "./gravity.js";
 
 const RANK = { blackhole: 0, binary: 1, planet: 2, star: 3 };
@@ -76,6 +76,25 @@ export function holds(data, bodies, { kept = [] } = {}) {
   }
   for (const h of best.values()) { delete h.type; delete h.key; }
   return best;
+}
+
+// How healthy a body is, 0 to 100, from the notes it holds (their ids): a third each for being on their topic's map (half
+// where the topic has none), being next to two or more others, and not being stale. null when it holds none.
+export function healthOf(data, ids) {
+  if (!ids.length) return null;
+  const byId = new Map(data.nodes.map(n => [n.id, n])), maps = topicMaps(data), stale = staleOf(data);
+  const next = new Map(ids.map(id => [id, new Set()])), listed = new Set();
+  for (const l of data.links) {
+    if (l.kind !== "link" && l.kind !== "moc") continue;
+    if (next.has(l.source)) next.get(l.source).add(l.target);
+    if (next.has(l.target)) next.get(l.target).add(l.source);
+    if (l.kind === "moc") listed.add(`${l.source}>${l.target}`);
+  }
+  const sum = ids.reduce((total, id) => {
+    const n = byId.get(id), map = maps.get(n.cluster);
+    return total + (map ? Number(listed.has(`${map.id}>${id}`)) : 0.5) + Number(next.get(id).size >= 2) + Number(!stale(n));
+  }, 0);
+  return Math.round((100 * sum) / (3 * ids.length));
 }
 
 // ---- where things start

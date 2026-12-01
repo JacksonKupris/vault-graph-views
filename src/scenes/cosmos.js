@@ -12,7 +12,7 @@
 //   the host adds it to inputs.bodies or takes it out
 //   onAction("add-link", { from, to }) and onAction("decline-link", { from, to }) from a wormhole; the view writes nothing
 import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, IcosahedronGeometry, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
-import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE, holdOf, offers } from "../sky.js";
+import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE, holdOf, offers, healthOf } from "../sky.js";
 import { advance, onOrbit, tiltOf, circleAt } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
@@ -20,7 +20,9 @@ import { plural, clip } from "../text.js";
 import { tooFew } from "./few.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
-export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
+export const SIZE = { ...BODY_R, note: 5, free: 3.5, moon: 2.6 };
+const MOONS = { most: 6, out: 7, turn: 0.025, color: "#cbd5e1" };   // task moons: how far outside their note, radians a frame
+const HEALTH = { room: 20, thick: 0.045, colour: h => (h >= 70 ? "#4ade80" : h >= 40 ? "#facc15" : "#f87171") };   // the ring round a body
 const SPIN = 0.12, SWIRL = 0.04;   // radians a second: a star's surface, its corona
 const NIGHT = 0.82;                // how much of a planet's colour its night side hides
 const GAS = ["#8b5cf6", "#2f9e8f", "#b4579a"], GAS_LAYERS = 18;   // the nebula's colours and how many layers of gas it has
@@ -92,6 +94,9 @@ export function cosmosLayout(data, inputs = {}) {
       p: [0, (((g >>> 7) % 101) / 100 - 0.5) * BELT.thick, 0],
     };
   });
+  // a note with open tasks has a moon for each, six at most
+  const act = activityOf(data.nodes), tasked = (n, mine, size) => { const x = byId.get(n.id); return x.tasks > 0 && !special(x) ? [{ id: n.id, note: n, count: Math.min(MOONS.most, x.tasks), r: size(x) + MOONS.out }] : []; };
+  L.mooned = [...L.notes.flatMap(n => tasked(n, n, x => SIZE.note + 2 * act(x))), ...L.field.flatMap(n => tasked(n, n, () => SIZE.free))];
   // a held note that recent daily notes name is a comet (one falling into the black hole is past that)
   L.comets = L.notes.filter(n => !n.hold.falling && byId.get(n.id).recent > 0)
     .map(n => ({ id: n.id, note: n, recent: byId.get(n.id).recent })).sort((p, q) => q.recent - p.recent || (p.id < q.id ? -1 : 1))
@@ -144,6 +149,16 @@ export function tailsOf(L, c) {
   const len = c.len * (0.6 + 0.4 * Math.min(1, COMET.near / (Math.hypot(...n.p) || 1)));
   const points = at => Array.from({ length: COMET.steps + 1 }, (_, k) => { const t = k / COMET.steps; return from.map((v, i) => v + at(t, i) * len); });
   return { gas: points((t, i) => out[i] * t), dust: points((t, i) => COMET.dust * (out[i] * t + COMET.bend * back[i] * t * t)) };
+}
+// where every task moon is now, going round its note on a tilted circle [{ id (the note), body, p }]
+export function moonsOf(L) {
+  return L.mooned.flatMap(({ id, note, count, r }) => {
+    const middle = note.body ? noteAt(L, note) : note.p, start = (hash("moon " + id) % 628) / 100;
+    return Array.from({ length: count }, (_, k) => {
+      const a = start + (k / count) * 2 * Math.PI + L.t * MOONS.turn;
+      return { id, body: note.body, p: add(middle, [Math.cos(a) * r, Math.sin(a) * r * 0.45, Math.sin(a) * r * 0.9]) };
+    });
+  });
 }
 // how long one trip round takes, in frames; a body that never comes back has no end to it
 function periodOf(b) {
@@ -269,7 +284,7 @@ export const cosmos = {
     if (!L.bodies.length && !offers(data, L.asked).length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, moonMesh = null, health = new Map(), wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
     let held = null, last = null;   // the body being dragged · the last change to the sky: what to say, and how to undo it
     let adding = null;              // null · "choose" a body to add · the one being placed
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
@@ -281,6 +296,7 @@ export const cosmos = {
       return [...count].sort((p, q) => q[1] - p[1] || p[0] - q[0]).map(x => x[0])[0] || 0;
     };
     const heldBy = id => L.notes.filter(n => n.body === id).length;
+    const tasksOf = id => { const n = byId.get(id); return n && n.tasks > 0 ? ` · ${plural(n.tasks, "open task")}` : ""; };
     const stat = () => `${plural(L.bodies.length, "body", "bodies")} ${L.bodies.length === 1 ? "holds" : "hold"} ${plural(L.notes.length, "note")}${L.field.length ? ` · ${L.field.length} drift free` : ""}`;
 
     // a sphere painted by shade(x, y, z) (each -1 to 1), which returns a colour
@@ -548,7 +564,7 @@ export const cosmos = {
     }
     function draw() {
       if (model) scrap(stage.scene, model);
-      model = new Group(); moving = []; labels = [];
+      model = new Group(); moving = []; labels = []; health.clear();
       grid = net(); model.add(grid);
       const shades = [];   // each trail's colour, in the order trailsOf gives them
       const rings = new Set();   // bodies that share a ring share its line
@@ -561,6 +577,12 @@ export const cosmos = {
         else if (b.type === "planet") parts.push({ g: planet(r, c, seed), at: () => bodyAt(L, b.id), light: () => { const s = lightOf(b); return { id: s && s.id, at: s ? bodyAt(L, s.id) : [0, 0, 0] }; } });
         else if (b.type === "blackhole") parts.push({ g: hole(r), at: () => bodyAt(L, b.id) });
         else { const g = new Group(); g.add(new Mesh(new TorusGeometry(r, r * 0.12, 8, 48), new MeshBasicMaterial({ color: faded(theme.warn, mine) }))); g.userData.facing = g.children[0]; parts.push({ g, at: () => bodyAt(L, b.id) }); }
+        const hp = b.type === "blackhole" || b.type === "repulsor" ? null : healthOf(data, L.notes.filter(n => n.body === b.id).map(n => n.id));
+        if (hp != null) {
+          health.set(b.id, hp);
+          const out = ((b.type === "binary" ? BIN_SEP / 2 : 0) + SIZE[b.type] + HEALTH.room) * SCALE;
+          parts.push({ g: healthRing(b.id, hp, out, faded(HEALTH.colour(hp), mine), faded(theme.muted, mine)), at: () => bodyAt(L, b.id) });
+        }
         for (const p of parts) { model.add(p.g); moving.push(p); }
         if (b.type === "binary") b.target.forEach(id => shades.push({ c: faded(colourOf(id), mine) }));
         else shades.push({ c: b.type === "blackhole" ? faded(theme.warn, mine) : c });
@@ -596,6 +618,12 @@ export const cosmos = {
       model.add(rockMesh);
       tailMesh = ribbons();
       model.add(tailMesh);
+      moonMesh = copies(new SphereGeometry(1, 8, 6), new MeshBasicMaterial({ color: "#ffffff" }), moonsOf(L), (moon, i, mat) => {
+        orb(moon, mat);
+        return faded(MOONS.color, !focus || focus === moon.body);
+      });
+      moonMesh.frustumCulled = false; moonMesh.userData.backdrop = true;
+      model.add(moonMesh);
       wake = arcs(shades);
       model.add(wake);
       wormLines = L.worms.map(tunnel);
@@ -607,6 +635,25 @@ export const cosmos = {
       const only = focused();
       frame.chip(only ? `Only ${clip(only.title, 28)}` : null, () => pick(null));
       controls();
+    }
+    const orb = (moon, mat) => { const r = SIZE.moon * SCALE; return mat.makeScale(r, r, r).setPosition(...stage3(moon.p)); };
+    // a body's health as a ring round it that faces the viewer: a faint whole circle, and an arc from the top, clockwise,
+    // as long as the body is healthy
+    function healthRing(id, hp, r, colour, faint) {
+      const g = new Group(), part = (arc, c, opacity) => new Mesh(new TorusGeometry(r, r * HEALTH.thick, 6, 96, arc), new MeshBasicMaterial({ color: c, transparent: true, opacity }));
+      const whole = part(2 * Math.PI, faint, 0.22), arc = part(Math.max(0.001, (hp / 100) * 2 * Math.PI), colour, 0.9);
+      arc.rotation.z = Math.PI / 2 - arc.geometry.parameters.arc;
+      for (const m of [whole, arc]) { m.userData.backdrop = true; g.add(m); }
+      g.userData.facing = g; g.userData.ring = { id, health: hp, arc };
+      return g;
+    }
+    // each health ring as drawn: how much of the circle its arc covers, its colour, and how squarely it faces the viewer
+    function rings() {
+      const way = new Vector3(), ahead = new Vector3(), q = new Quaternion();
+      return moving.filter(p => p.g.userData.ring).map(p => {
+        const { id, health: hp, arc } = p.g.userData.ring;
+        return { id, health: hp, share: arc.geometry.parameters.arc / (2 * Math.PI), colour: "#" + arc.material.color.getHexString(), facing: way.set(0, 0, 1).applyQuaternion(p.g.getWorldQuaternion(q)).dot(ahead.set(0, 0, 1).applyQuaternion(stage.camera.quaternion)) };
+      });
     }
     // a held note's shape where it is now: round, or drawn out towards the black hole it falls into, the nearer the longer
     function shape(n, s, mat) {
@@ -631,6 +678,8 @@ export const cosmos = {
       L.belt.forEach((k, i) => rockMesh.setMatrixAt(i, tumble(k, m)));
       rockMesh.instanceMatrix.needsUpdate = true;
       stream();
+      moonsOf(L).forEach((moon, i) => moonMesh.setMatrixAt(i, orb(moon, m)));
+      moonMesh.instanceMatrix.needsUpdate = true;
       bore();
       trace();
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
@@ -860,6 +909,8 @@ export const cosmos = {
       const insights = [];
       if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
       if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
+      const weak = L.bodies.filter(b => health.get(b.id) < 70).sort((p, q) => health.get(p.id) - health.get(q.id))[0];
+      if (weak) insights.push({ text: `${title(weak)} has the weakest ring: ${health.get(weak.id)}% healthy, counting its notes that are on a map, linked and current.`, label: "Only these", run: () => pick(weak.id) });
       const alone = L.field.filter(f => f.neb);
       if (alone.length) insights.push({ text: `${plural(alone.length, "note")} ${alone.length === 1 ? "has" : "have"} no links and ${alone.length === 1 ? "drifts" : "drift"} in the cloud.`, label: "Only these", run: () => pick("cloud") });
       if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
@@ -884,6 +935,8 @@ export const cosmos = {
           L.belt.length && { color: ROCK, text: "rock = a note linked to but not written, bigger the more notes link to it" },
           L.comets.length && { color: TAIL[0].color, text: "tail = a note recent daily notes name, longer the more often" },
           L.worms.length && { color: WORMS.gap, text: "tunnel = a suggested link, press it to add or decline" },
+          health.size && { color: HEALTH.colour(100), text: "ring = notes on a map, linked and current: green 70%+, yellow 40%+, red below" },
+          L.mooned.length && { color: MOONS.color, text: "moon = an open task of a note, six at most" },
           { color: WAKE, text: "bright arc = where a body has just been" },
           { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
         ].filter(Boolean),
@@ -896,11 +949,12 @@ export const cosmos = {
       targets: () => [
         ...L.worms.map(w => ({ at: stage3(wormPath(L, w, 2)[1]), r: WORM.mouth * SCALE, key: { kind: "worm", id: w.id, tip: `Suggested link: ${name(w.from)} and ${name(w.to)}` } })),
         ...moving.length ? L.bodies.flatMap(b => (b.type === "binary" ? [0, 1].map(i => add(bodyAt(L, b.id), pairAt(L, b, i))) : [bodyAt(L, b.id)])
-          .map(at => ({ at: stage3(at), r: SIZE[b.type] * SCALE, key: { kind: "body", id: b.id, tip: `${title(b)} · holds ${plural(heldBy(b.id), "note")}` } }))) : [],
-        ...L.notes.map(n => ({ at: stage3(noteAt(L, n)), r: SIZE.note * SCALE * 1.4, key: { kind: "note", id: n.id, tip: name(n.id) } })),
-        ...L.field.map(f => ({ at: stage3(f.p), r: SIZE.free * SCALE * 1.4, key: { kind: "note", id: f.id, tip: `${name(f.id)} · nothing holds it` } })),
+          .map(at => ({ at: stage3(at), r: SIZE[b.type] * SCALE, key: { kind: "body", id: b.id, tip: `${title(b)} · holds ${plural(heldBy(b.id), "note")}${health.has(b.id) ? ` · ${health.get(b.id)}% healthy` : ""}` } }))) : [],
+        ...moonsOf(L).map(moon => ({ under: true, at: stage3(moon.p), r: SIZE.moon * SCALE * 1.6, key: { kind: "moon", id: moon.id, tip: `${name(moon.id)}${tasksOf(moon.id)}` } })),
+        ...L.notes.map(n => ({ at: stage3(noteAt(L, n)), r: SIZE.note * SCALE * 1.4, key: { kind: "note", id: n.id, tip: name(n.id) + tasksOf(n.id) } })),
+        ...L.field.map(f => ({ at: stage3(f.p), r: SIZE.free * SCALE * 1.4, key: { kind: "note", id: f.id, tip: `${name(f.id)} · nothing holds it${tasksOf(f.id)}` } })),
         ...L.belt.map(k => ({ at: stage3(k.p), r: k.size * SCALE * 1.2, key: { kind: "note", id: k.id, tip: `${k.name} · not written yet · ${plural(k.refs, "note")} link${k.refs === 1 ? "s" : ""} to it` } }))],
-      click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); else if (key.kind === "worm") choose(key.id); },
+      click(key) { if (key.kind === "note" || key.kind === "moon") onOpen(key.id); else if (key.kind === "body") pick(key.id); else if (key.kind === "worm") choose(key.id); },
       hover(key) { over = !!key; },   // the sky holds still under the pointer, so what it rests on can be pressed
       grab, press,
       update(next) {
@@ -919,7 +973,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
+      api: { rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over || held) return;
         step(L, dt * PACE);

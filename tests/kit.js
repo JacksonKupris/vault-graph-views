@@ -51,6 +51,7 @@ export async function openDev(o = {}) {
       await drawn();
       return err || null;
     },
+    async hover(p) { await mouse("mouseMoved", p, { button: "none" }); await drawn(); },
     async click(p) { await mouse("mouseMoved", p, { button: "none" }); await mouse("mousePressed", p); await mouse("mouseReleased", p); await drawn(); },
     async drag(a, b) {
       await mouse("mouseMoved", a, { button: "none" }); await mouse("mousePressed", a);
