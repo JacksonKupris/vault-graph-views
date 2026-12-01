@@ -13,6 +13,8 @@ try {
     await ev(`${V}.api.hold && ${V}.api.hold(0.25)`); await page.drawn();
     const legend = await ev(`[...document.querySelectorAll(".vgv-legend > span")].map(s => s.innerText)`);
     ok(legend.length >= 3, `${view}: the legend names its colours (${legend.join(" | ")})`);
+    // on a phone the key is folded behind a Key button; the fit is judged with it open
+    await ev(`(() => { const k = document.querySelector(".vgv-key"); if (k && k.offsetParent) k.click(); })()`);
     const lr = await rect(".vgv-legend"), W = await ev("innerWidth");
     ok(lr && lr.l >= 0 && lr.r <= W, `${view}: the legend fits the pane (${JSON.stringify(lr)})`);
     // a stat line that wraps (a long one, or wider fonts on another computer) moves the legend down, never under it

@@ -20,6 +20,7 @@ const BREAKS = [
   { what: "the Cosmos speed button does not change the pace", file: "src/scenes/cosmos.js", from: "step(L, dt * PACE * pace);", to: "step(L, dt * PACE);", test: "test_cosmos.js" },
   { what: "Cosmos Populate adds only the first proposed body", file: "src/scenes/cosmos.js", from: "const made = proposed().map(", to: "const made = proposed().slice(0, 1).map(", test: "test_cosmos.js" },
   { what: "Cosmos Arrange keeps the saved orbits", file: "src/scenes/cosmos.js", from: "was.map(({ orbit, ...rest }) => rest)", to: "was", test: "test_cosmos.js" },
+  { what: "a phone shows the colour key open", file: "src/frame.js", from: 'narrow && has && !legendOpen ? "none" : "flex"', to: '"flex"', test: "test_phone.js" },
   { what: "a Cosmos star holds still", file: "src/scenes/cosmos.js", from: "sun.surface.rotation.y += dt * SPIN; ", to: "", test: "test_cosmos.js" },
   { what: "a Cosmos corona turns away from the viewer", file: "src/scenes/cosmos.js", from: "sun.crown.quaternion.copy(stage.camera.quaternion)", to: "sun.crown.quaternion.identity()", test: "test_cosmos.js" },
   { what: "a Cosmos body loses the name its host gave it", file: "src/scenes/cosmos.js", from: "b => (b.name ? b.name : ", to: "b => (", test: "test_cosmos.js" },
