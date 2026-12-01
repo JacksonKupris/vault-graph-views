@@ -430,6 +430,56 @@ try {
     ok(await page.press("Add a body"), "an emptied sky still offers to add a body");
     await page.mount("cosmos"); await page.drawn();
   }
+  // populating the sky from what the host proposes, arranging it, and how fast it moves
+  {
+    const two = await ev("window.__DATA.nodes.filter(n => n.moc).slice(0, 2).map(n => n.id)");
+    const proposals = two.map((target, i) => ({ type: "star", target, name: "Map " + i, kind: "Map", count: 5 }));
+    const ids = () => ev(`${A}.layout().bodies.map(b => b.id).sort()`);
+    await page.mount("cosmos", { bodies: [], proposals }); await page.drawn();
+    same("an emptied sky holds no body", await ids(), []);
+    ok(await page.press("Add bodies for the maps and tags that have none"), "Populate is offered");
+    const shown = await text(".vgv-controls");
+    ok(shown.includes("2 bodies proposed") && shown.includes("Map 0") && shown.includes("Map 1"), "it lists what it would add: " + shown);
+    same("and adds nothing yet", await ids(), []);
+    ok(await page.press("Cancel"), "it can be called off");
+    same("which leaves the sky as it was", await ids(), []);
+    await page.press("Add bodies for the maps and tags that have none");
+    await ev("window.__actions.length = 0");
+    ok(await page.press("Add every proposed body"), "Add all");
+    const got = await ids();
+    same("both bodies are in the sky", got.length, 2);
+    same("the host is told of each", await ev("window.__actions.slice()"), ["add-body", "add-body"]);
+    ok(!(await ev(`[...document.querySelectorAll(".vgv-controls button")].some(b => b.title === "Add bodies for the maps and tags that have none")`)), "nothing is left to populate");
+    ok(await page.press("Put it back"), "one Undo takes them all back");
+    same("the sky is empty again", await ids(), []);
+    same("and the host is told of each", await ev("window.__actions.slice(-2)"), ["remove-body", "remove-body"]);
+    // Arrange puts moved bodies back on their own orbits
+    const orbit = { parent: null, p: [30, 0, 0], v: [0, 0, 1.2] };
+    await page.mount("cosmos", { bodies: two.map((target, i) => ({ id: "s" + i, type: "star", target, ...(i ? { orbit } : {}) })) }); await page.drawn();
+    const orbits = () => ev(`${A}.layout().asked.map(b => !!b.orbit)`);
+    same("one body sits on a saved orbit", await orbits(), [false, true]);
+    await ev("window.__actions.length = 0; window.__actionDetail = null");
+    ok(await page.press("Put every body back on its own orbit"), "Arrange is offered");
+    same("no body keeps a saved orbit", await orbits(), [false, false]);
+    same("the host is told which one", await ev("[window.__actions.slice(), window.__actionDetail]"), [["move-body"], { id: "s1", orbit: null }]);
+    ok(await page.press("Put it back"), "Arrange can be undone");
+    same("the saved orbit is back", await orbits(), [false, true]);
+    same("and the host is told", await ev("window.__actionDetail.id + (window.__actionDetail.orbit ? '+orbit' : '')"), "s1+orbit");
+    // speed: the button names the pace, each press moves to the next, and the sky moves that much faster
+    await ev(`(() => { const el = document.createElement("div"); el.style.cssText = "position:fixed;left:0;top:0;width:500px;height:400px"; document.body.appendChild(el);
+      window.__m = VaultGraphViews.mountViews(el, { view: "cosmos", data: window.__DATA, motion: true, onOpen() {}, onAction() {} }); window.__el = el; })()`);
+    const label = () => ev(`(([...window.__el.querySelectorAll(".vgv-controls button")].find(b => /^Speed/.test(b.textContent)) || {}).textContent)`);
+    const press = () => ev(`[...window.__el.querySelectorAll(".vgv-controls button")].find(b => /^Speed/.test(b.textContent)).click()`);
+    same("the sky starts at normal speed", await label(), "Speed 1×");
+    const moved = async () => { const a = await ev("window.__m.api.layout().t"); await ev("new Promise(r => setTimeout(r, 800))"); return (await ev("window.__m.api.layout().t")) - a; };
+    const slow = await moved();
+    for (const next of ["Speed 2×", "Speed 4×"]) { await press(); same("a press moves on", await label(), next); }
+    const fast = await moved();
+    ok(slow > 0 && fast > slow * 2.5, `at 4× the sky moves faster than at 1× (${slow.toFixed(2)} then ${fast.toFixed(2)})`);
+    for (const next of ["Speed 0.25×", "Speed 0.5×", "Speed 1×"]) { await press(); same("it goes round", await label(), next); }
+    await ev("window.__m.dispose(); window.__el.remove()");
+    await page.mount("cosmos"); await page.drawn();
+  }
   // wormholes on screen: pressing a throat offers the link, and the host does the writing
   const worms = () => ev(`${A}.worms()`), chosen = () => ev(`${A}.chosen()`), words = () => ev("document.body.innerText");
   const w0 = await worms();
