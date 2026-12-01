@@ -1,10 +1,14 @@
-// Who holds whom in the Cosmos. Every body offers the notes it would hold at a distance (a black hole 0, a planet's or a
+// The Cosmos sky: who holds whom, and where everything starts. Every position comes from what a thing is (never from
+// chance or the order it was made in), so a vault's sky is the same on every computer.
+//
+// Who holds whom: Every body offers the notes it would hold at a distance (a black hole 0, a planet's or a
 // pair's notes 1, a star's rings 1 to 3) and each note goes to the nearest offer; at equal distance to the more specific
 // body (RANK), then by target and id, so the order bodies were placed in never matters.
 //   bodies[]  { id, type: star | planet | binary | blackhole | repulsor, target, matches? }
 //             a star's target is a note id, a binary's two of them, a planet's a search; a black hole's filter is the
 //             host's rule, so the host lists the note ids that match it
-import { special } from "./notes.js";
+import { special, staleOf, hash } from "./notes.js";
+import { onOrbit, tiltOf } from "./gravity.js";
 
 const RANK = { blackhole: 0, binary: 1, planet: 2, star: 3 };
 export const RINGS = 3;
@@ -28,16 +32,21 @@ export function matcher(data, query) {
   return n => n.name.toLowerCase().includes(v) || (n.tags || []).some(t => t.includes(v));
 }
 
-// note id -> { body, d, ring?, retro?, between?, anchor?, falling? }
-export function holds(data, bodies, { kept = [] } = {}) {
-  const notes = data.nodes.filter(n => !special(n) || n.moc), free = new Set(kept);
-  const next = new Map(), written = new Set();   // linked either way, and what a map lists; "a>b" for each written direction
+// What each note is next to: linked either way, and what a map lists. `written` has "a>b" for each written direction.
+export function neighbours(data) {
+  const next = new Map(), written = new Set();
   const join = (a, b) => (next.get(a) || next.set(a, new Set()).get(a)).add(b);
   for (const l of data.links) {
     if (l.kind === "link") { join(l.source, l.target); join(l.target, l.source); } else if (l.kind === "moc") join(l.source, l.target); else continue;
     written.add(`${l.source}>${l.target}`);
   }
-  const near = id => next.get(id) || new Set();
+  return { near: id => next.get(id) || new Set(), written };
+}
+
+// note id -> { body, d, ring?, retro?, between?, anchor?, falling? }
+export function holds(data, bodies, { kept = [] } = {}) {
+  const notes = data.nodes.filter(n => !special(n) || n.moc), free = new Set(kept);
+  const { near, written } = neighbours(data);
   const anchors = new Set(bodies.flatMap(b => (b.type === "star" || b.type === "binary" ? [].concat(b.target || []) : [])));
   const best = new Map(), key = b => [].concat(b.target || "").join("|");
   const claim = (id, body, d, info) => {
@@ -67,4 +76,74 @@ export function holds(data, bodies, { kept = [] } = {}) {
   }
   for (const h of best.values()) { delete h.type; delete h.key; }
   return best;
+}
+
+// ---- where things start
+export const GM_UNIT = 30;      // a 100-unit orbit around a star takes about 19 s at 60 frames a second
+const BODY_GM = { star: 1, planet: 0.3, binary: 0.8, blackhole: 3, repulsor: 0 };
+export const gmOf = b => GM_UNIT * (BODY_GM[b.type] || 0) * (b.mass || 1);
+export const GM_CORE = 260;     // the core the bodies go round
+export const RING0 = 360, RING_RATIO = Math.pow((1 + Math.sqrt(5)) / 2, 2 / 3);   // golden-ratio spacing of periods
+export const BIN_SEP = 156;     // how far apart the two stars of a pair sit
+const FIRST_MAPS = 6;
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// A vault's first sky: a star on each of its biggest maps and a black hole for the notes long untouched.
+export function firstSky(data) {
+  const listed = new Map();
+  for (const l of data.links) if (l.kind === "moc") listed.set(l.source, (listed.get(l.source) || 0) + 1);
+  const stars = data.nodes.filter(n => n.moc && listed.get(n.id)).sort((a, b) => listed.get(b.id) - listed.get(a.id) || byText(a.id, b.id))
+    .slice(0, FIRST_MAPS).map(n => ({ id: "star:" + n.id, type: "star", target: n.id }));
+  const stale = staleOf(data), old = data.nodes.filter(stale).map(n => n.id).sort(byText);
+  return old.length ? [...stars, { id: "hole", type: "blackhole", target: "stale", matches: old }] : stars;
+}
+
+// body id -> { parent, gm (what holds it), p and v (from its parent), at (from the core) }. Stars and pairs share
+// co-orbital rings, three to a ring and a third of a turn apart, each ring tilted its own way; black holes dive between
+// the rings; a planet goes round the star or pair that shares most of its notes.
+export function arrange(data, bodies) {
+  const { near } = neighbours(data), out = new Map();
+  const order = type => bodies.filter(b => [].concat(type).includes(b.type)).sort((a, b) => gmOf(b) - gmOf(a) || byText(String(a.id), String(b.id)));
+  const put = (b, parent, a, e, angle, tilt, dir = 1) => {
+    const gm = parent ? Math.max(gmOf(parent), 12) : GM_CORE, o = onOrbit({ gm, a, e, angle, tilt, dir });
+    const from = parent ? out.get(parent.id).at : [0, 0, 0];
+    out.set(b.id, { parent: parent ? parent.id : null, gm, p: o.p, v: o.v, at: o.p.map((v, i) => v + from[i]) });
+  };
+  const suns = order(["star", "binary"]);
+  suns.forEach((b, i) => { const k = Math.floor(i / 3); put(b, null, RING0 * Math.pow(RING_RATIO, k), 0.04, ((i % 3) * 2 * Math.PI) / 3 + (k * Math.PI) / 3, tiltOf("ring " + k)); });
+  const outer = RING0 * Math.pow(RING_RATIO, Math.max(0, Math.ceil(suns.length / 3) - 1));
+  // a black hole starts where on its ellipse it is furthest from everything already placed
+  order("blackhole").forEach((b, i) => {
+    const a = (RING0 + outer) / 2 + 90 + 70 * i, tilt = tiltOf("hole " + b.target);
+    const room = angle => { const { p } = onOrbit({ gm: GM_CORE, a, e: 0.5, angle, tilt }); return Math.min(Infinity, ...[...out.values()].map(o => Math.hypot(...p.map((v, k) => v - o.at[k])))); };
+    const angles = Array.from({ length: 24 }, (_, k) => 2.3 + i * 2.4 + (k * Math.PI) / 12);
+    put(b, null, a, 0.5, angles.reduce((best, x) => (room(x) > room(best) ? x : best)), tilt);
+  });
+  order("repulsor").forEach((b, i) => put(b, null, outer * 1.4 + 60 * i, 0.15, 4 + i * 2, tiltOf("push " + b.target), -1));
+  const moons = new Map();
+  order("planet").forEach((b, i) => {
+    const mine = data.nodes.filter(matcher(data, b.target)).map(n => n.id);
+    let parent = null, most = 0;
+    for (const s of suns) {
+      const own = new Set([].concat(s.target || []).flatMap(t => [...near(t)])), k = mine.filter(id => own.has(id)).length;
+      if (k > most) { most = k; parent = s; }
+    }
+    const j = (moons.get(parent) || 0) + 1; moons.set(parent, j);
+    put(b, parent, parent ? 205 + 45 * (j - 1) : outer * 1.18 + 50 * j, parent ? 0.08 : 0.1, i * 2.4, tiltOf("planet " + b.target));
+  });
+  return out;
+}
+
+// A held note's starting orbit around its captor: { gm, p, v }. A note edited lately plunges in like a comet, one long
+// untouched drifts onto a long ellipse, a current one stays round; the notes of one body lie close to one plane.
+export function noteStart(data, note, hold, body) {
+  const h = hash(note.id), limit = (data.quality && data.quality.stale_days) || 180;
+  const comet = note.recent > 0 && !hold.falling && !hold.between;
+  const e = comet ? 0.6 : hold.falling || hold.between ? 0 : Math.min(0.55, Math.max(0, ((note.age || 0) - 30) / (limit * 2)));
+  const reach = hold.falling ? 12 + (h % 6) * 5 : hold.between ? BIN_SEP * 2.6 + 6 + (h % 18)
+    : body.type === "star" ? 30 + (hold.ring || 1) * 55 : body.type === "binary" ? 42 : 40 + (h % 3) * 8;
+  const [lean, bearing] = tiltOf([].concat(body.target || body.id).join("|"));
+  const gm = hold.between ? 2 * gmOf(body) : gmOf(body);
+  return { gm, ...onOrbit({ gm, a: reach, e, angle: (h % 6283) / 1000, tilt: [lean * 0.75 + tiltOf(note.id)[0] * 0.25, bearing], dir: hold.retro ? -1 : 1 }) };
 }
