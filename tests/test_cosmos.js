@@ -50,6 +50,20 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   ok(dist(N.cloud.p, was) > 5 && dist(N.field.find(f => f.neb).p, at) > 5 && inside(), "the cloud goes round, its notes with it");
   ok(cosmosLayout({ ...data, links: [...data.links, link("loose", "ghost")] }).cloud === null, "no unlinked note, no cloud");
 }
+// the asteroid belt: a rock for every note that is linked to and not written, further out than any orbit's body
+{
+  const wanted = Array.from({ length: 9 }, (_, i) => ({ id: "wanted:w" + i, name: "W" + i, refs: Array.from({ length: i + 1 }, () => "a"), creatable: true }));
+  const B = cosmosLayout({ ...data, wanted });
+  same("a rock for each unwritten note, and no other", B.belt.map(k => k.id).sort(), wanted.map(w => w.id));
+  const bySize = B.belt.slice().sort((p, q) => p.refs - q.refs);
+  ok(bySize.every((k, i) => !i || k.size >= bySize[i - 1].size) && bySize.at(-1).size > bySize[0].size * 1.8, "bigger the more notes link to it");
+  const flat = k => Math.hypot(k.p[0], k.p[2]);
+  ok(B.belt.every(k => flat(k) > B.span * 0.8 && flat(k) < B.span) && new Set(B.belt.map(k => Math.round(k.p[1]))).size > 3, "in a thick ring out at the edge");
+  const bearing = () => B.belt.map(k => Math.atan2(k.p[2], k.p[0])), was = bearing();
+  step(B, 2000);
+  const gone = bearing().map((a, i) => ({ r: flat(B.belt[i]), turn: (a - was[i] + 2 * Math.PI) % (2 * Math.PI) })).sort((p, q) => p.r - q.r);
+  ok(gone.every(g => g.turn > 0.01) && gone[0].turn > gone.at(-1).turn, "the inner rocks overtake the outer ones");
+}
 same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
 
@@ -154,6 +168,22 @@ try {
   await ev(`[...document.querySelectorAll(".vgv-labels > *")].find(n => n.textContent === "Unlinked notes").click()`); await page.drawn();
   ok((await ev(`${A}.focus()`)) === "cloud" && /Unlinked notes: \d+ notes?/.test(await ev("document.body.innerText")), "pressing the cloud's name shows only its notes");
   await ev(`${A}.pick("cloud")`); await page.drawn();
+  const rocks = () => ev(`${A}.rocks()`);
+  const sample = await ev("window.__DATA"), unwritten = sample.wanted.length + 5;
+  same("mounts with more unwritten notes", await page.mount("cosmos", undefined, { ...sample, wanted: [...sample.wanted, ...Array.from({ length: 5 }, (_, i) => ({ id: "wanted:w" + i, name: "Unwritten " + i, refs: sample.nodes.slice(0, 1 + i * 2).map(n => n.id), creatable: true }))] }), null);
+  await page.drawn();
+  const r0 = await rocks();
+  ok(r0.count === unwritten && r0.uneven && r0.sizes > 1, `each is drawn as a lumpy rock of its own size (${JSON.stringify(r0)})`);
+  await ev(`${A}.step(300)`); await page.drawn();
+  const r1 = await rocks();
+  ok(r1.moved > 0.05 && r1.turned > 0.2, `which moves and tumbles (${JSON.stringify(r1)})`);
+  await ev(`${A}.step(-300)`); await page.drawn();
+  ok((await text(".vgv-legend")).includes("rock = a note linked to but not written"), "the key explains the rocks");
+  await page.shot("cosmos-belt");
+  let rock = null;
+  for (const id of await ev(`${A}.layout().belt.map(k => k.id)`)) { rock = await page.find("note", id); if (rock) break; }
+  ok(!!rock, "a rock is on screen to press");
+  if (rock) { await ev("window.__opened = null"); await page.click(rock); same("pressing it opens that note", await ev("window.__opened"), rock.id); }
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();
