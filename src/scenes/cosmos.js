@@ -34,6 +34,10 @@ const TAIL = [
 // the points round a hoop, its winding threads, and which suggestions come first
 const WORM = { most: 12, rise: 0.16, mouth: 9, waist: 0.22, hoops: 15, round: 16, threads: 4, wind: 1.5, spin: 0.012 };
 const WORMS = { gap: "#f472b6", similar: "#c084fc", shared: "#c084fc" }, KINDS = Object.keys(WORMS);
+// trails: the stretch of time one covers (frames), no more than this share of a trip round, its points, and the step it is
+// worked out in
+const WAKE = "#fde68a";
+const TRAIL = { frames: 900, turn: 0.5, points: 32, step: 6 };
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
@@ -135,6 +139,26 @@ export function tailsOf(L, c) {
   const points = at => Array.from({ length: COMET.steps + 1 }, (_, k) => { const t = k / COMET.steps; return from.map((v, i) => v + at(t, i) * len); });
   return { gas: points((t, i) => out[i] * t), dust: points((t, i) => COMET.dust * (out[i] * t + COMET.bend * back[i] * t * t)) };
 }
+// how long one trip round takes, in frames; a body that never comes back has no end to it
+function periodOf(b) {
+  const a = 1 / (2 / Math.hypot(...b.p) - b.v.reduce((s, v) => s + v * v, 0) / b.gm);
+  return a > 0 ? 2 * Math.PI * Math.sqrt(a ** 3 / b.gm) : Infinity;
+}
+// where each body has just been, newest first: its motion, and that of what it circles, run backwards. One for each body,
+// one for each star of a pair [{ id, body, star, span, points }]
+export function trailsOf(L) {
+  return L.bodies.flatMap(b => {
+    const chain = [];
+    for (let at = b; at; at = at.parent && L.byBody.get(at.parent)) chain.push({ gm: at.gm, p: at.p.slice(), v: at.v.slice() });
+    const span = Math.min(TRAIL.frames, TRAIL.turn * periodOf(b)), each = span / (TRAIL.points - 1);
+    const middles = Array.from({ length: TRAIL.points }, (_, k) => {
+      if (k) for (const s of chain) advance(s, s.gm, -each, TRAIL.step);
+      return chain.reduce((sum, s) => add(sum, s.p), [0, 0, 0]);
+    });
+    if (b.type !== "binary") return [{ id: b.id, body: b.id, span, points: middles }];
+    return [0, 1].map(star => ({ id: b.id + ":" + star, body: b.id, star, span, points: middles.map((p, k) => add(p, pairAt({ ...L, t: L.t - k * each }, b, star))) }));
+  });
+}
 // how far the grid dips at (x, z): the pull of every body there, the nearer and heavier the deeper. pulls [{ gm, p }]
 function dipOf(pulls, x, z) {
   let sum = 0;
@@ -202,7 +226,7 @@ export const cosmos = {
     if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, wormLines = [], grid = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
@@ -414,6 +438,35 @@ export const cosmos = {
       }
       pos.needsUpdate = true;
     }
+    // the trails: one set of lines, each bright at its body and fading to nothing where it was
+    function arcs(shades) {
+      const col = [], tone = new Color(), last = TRAIL.points - 1;
+      for (const { c } of shades) for (let k = 0; k < last; k++) for (const end of [k, k + 1]) { tone.set(c).multiplyScalar((1 - end / last) ** 1.6); col.push(tone.r, tone.g, tone.b); }
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new Float32BufferAttribute(new Float32Array(col.length), 3));
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      const lines = new LineSegments(geo, new LineBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      lines.userData.backdrop = true; lines.frustumCulled = false;
+      return lines;
+    }
+    function trace() {
+      const pos = wake.geometry.getAttribute("position");
+      let v = 0;
+      for (const t of trailsOf(L)) for (let k = 0; k + 1 < t.points.length; k++) { pos.setXYZ(v++, ...stage3(t.points[k])); pos.setXYZ(v++, ...stage3(t.points[k + 1])); }
+      pos.needsUpdate = true;
+    }
+    // each trail as drawn: how far its start is from its body, how long it is, how bright at its start and near its end, and
+    // where its far end is
+    function trails() {
+      const pos = wake.geometry.getAttribute("position"), col = wake.geometry.getAttribute("color"), each = (TRAIL.points - 1) * 2;
+      return trailsOf(L).map((t, i) => {
+        const at = k => new Vector3().fromBufferAttribute(pos, i * each + k), bright = k => Math.max(col.getX(i * each + k), col.getY(i * each + k), col.getZ(i * each + k));
+        let long = 0;
+        for (let k = 0; k < each; k += 2) long += at(k).distanceTo(at(k + 1));
+        const b = L.byBody.get(t.body), here = new Vector3(...stage3(t.star === undefined ? bodyAt(L, b.id) : add(bodyAt(L, b.id), pairAt(L, b, t.star))));
+        return { id: t.id, off: at(0).distanceTo(here), long, head: bright(0), end: bright(each - 3), at: at(each - 1).toArray() };
+      });
+    }
     // a wormhole: hoops along its middle, wide at the two mouths and pinched at the waist, with threads winding through them
     const SPOKES = (WORM.hoops * WORM.round + (WORM.hoops - 1) * WORM.threads) * 2;
     function tunnel(w) {
@@ -452,6 +505,7 @@ export const cosmos = {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = [];
       grid = net(); model.add(grid);
+      const shades = [];   // each trail's colour, in the order trailsOf gives them
       const rings = new Set();   // bodies that share a ring share its line
       const faded = (c, mine) => (mine ? c : mix(c, theme.bg, 0.82));
       for (const b of L.bodies) {
@@ -463,6 +517,8 @@ export const cosmos = {
         else if (b.type === "blackhole") parts.push({ g: hole(r), at: () => bodyAt(L, b.id) });
         else { const g = new Group(); g.add(new Mesh(new TorusGeometry(r, r * 0.12, 8, 48), new MeshBasicMaterial({ color: faded(theme.warn, mine) }))); g.userData.facing = g.children[0]; parts.push({ g, at: () => bodyAt(L, b.id) }); }
         for (const p of parts) { model.add(p.g); moving.push(p); }
+        if (b.type === "binary") b.target.forEach(id => shades.push({ c: faded(colourOf(id), mine) }));
+        else shades.push({ c: b.type === "blackhole" ? faded(theme.warn, mine) : c });
         const ring = `${b.parent}|${b.type === "blackhole" ? b.id : Math.round(Math.hypot(...b.p) / 20)}`;
         if (!rings.has(ring)) {
           rings.add(ring);
@@ -495,6 +551,8 @@ export const cosmos = {
       model.add(rockMesh);
       tailMesh = ribbons();
       model.add(tailMesh);
+      wake = arcs(shades);
+      model.add(wake);
       wormLines = L.worms.map(tunnel);
       if (wormLines.length) model.add(...wormLines);
       stage.scene.add(model);
@@ -529,6 +587,7 @@ export const cosmos = {
       rockMesh.instanceMatrix.needsUpdate = true;
       stream();
       bore();
+      trace();
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
     }
@@ -699,6 +758,7 @@ export const cosmos = {
           L.belt.length && { color: ROCK, text: "rock = a note linked to but not written, bigger the more notes link to it" },
           L.comets.length && { color: TAIL[0].color, text: "tail = a note recent daily notes name, longer the more often" },
           L.worms.length && { color: WORMS.gap, text: "tunnel = a suggested link, press it to add or decline" },
+          { color: WAKE, text: "bright arc = where a body has just been" },
           { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
         ].filter(Boolean),
         insights,
@@ -729,7 +789,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);

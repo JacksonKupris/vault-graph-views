@@ -41,4 +41,8 @@ ok(Math.abs(energy(orbit, GM) / before - 1) < 0.02, "its energy holds: " + (ener
 const a = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), b = structuredClone(a);
 advance(a, GM, 240); for (let i = 0; i < 120; i++) advance(b, GM, 2);
 same("whole-frame steps in one go or in pairs land alike", a.p.map(v => v.toFixed(6)), b.p.map(v => v.toFixed(6)));
+// back in time: a negative time is taken in pieces too, and retraces the way
+const c = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), d = structuredClone(c);
+advance(d, GM, 400); advance(d, GM, -400);
+ok(len(d.p.map((v, i) => v - c.p[i])) < 1e-6, "forward then back ends where it began: " + len(d.p.map((v, i) => v - c.p[i])));
 done();

@@ -31,8 +31,8 @@ export function onOrbit({ gm, a, e = 0, angle = 0, tilt = [0, 0], dir = 1 }) {
 }
 
 // kick, drift, kick (leapfrog): symplectic, so an orbit's energy stays bounded however long it runs
-export function advance(s, gm, dt) {
-  const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n;
+export function advance(s, gm, dt, step = STEP) {
+  const n = Math.max(1, Math.ceil(Math.abs(dt) / step)), h = dt / n;   // a negative time runs it backwards
   for (let i = 0; i < n; i++) {
     let a = pull(s.p, gm);
     for (let k = 0; k < 3; k++) { s.v[k] += (a[k] * h) / 2; s.p[k] += s.v[k] * h; }

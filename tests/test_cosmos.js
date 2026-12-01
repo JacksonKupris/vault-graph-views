@@ -3,7 +3,7 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, wellAt, tailsOf, wormPath } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf } from "../src/scenes/cosmos.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -84,6 +84,25 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   const held = Array.from({ length: 40 }, (_, i) => note("n" + String(i).padStart(2, "0"), { recent: i + 1 }));
   const M = cosmosLayout({ ...data, nodes: [note("map", { moc: true }), ...held], links: held.map(h => link("map", h.id, "moc")) });
   same("no more than the 24 most named have tails", M.comets.map(c => c.id), held.slice(16).reverse().map(h => h.id));
+}
+// trails: where each body has just been
+{
+  const nodes = [note("map", { moc: true }), note("a"), note("b"), note("old", { age: 900 }), note("one", { moc: true }), note("two", { moc: true })];
+  const bodies = [{ id: "s", type: "star", target: "map" }, { id: "h", type: "blackhole" }, { id: "p", type: "binary", target: ["one", "two"] }];
+  const W = cosmosLayout({ ...data, nodes }, { bodies }), off = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+  const where = t => t.star === undefined ? bodyAt(W, t.body) : bodyAt(W, t.body).map((v, i) => v + pairAt(W, W.byBody.get(t.body), t.star)[i]);
+  step(W, 2000);
+  const was = trailsOf(W);
+  same("one trail for each body, and one for each star of a pair", was.map(t => t.id).sort(), ["h", "p:0", "p:1", "s"]);
+  ok(was.every(t => off(t.points[0], where(t)) < 1e-6), "each starts where its body is");
+  ok(was.every(t => t.span > 0 && t.span <= 900 && t.points.length === was[0].points.length), "and covers the last stretch of time, no more than 900 frames");
+  const long = Object.fromEntries(was.map(t => [t.id, t.points.slice(1).reduce((s, p, i) => s + off(p, t.points[i]), 0)]));
+  for (const t of was) {
+    const then = cosmosLayout({ ...data, nodes }, { bodies });
+    step(then, 2000 - t.span);
+    const at = t.star === undefined ? bodyAt(then, t.body) : bodyAt(then, t.body).map((v, i) => v + pairAt(then, then.byBody.get(t.body), t.star)[i]);
+    ok(off(t.points.at(-1), at) < Math.max(1, long[t.id] * 0.02), `it ends where the body was then (${t.id}: ${off(t.points.at(-1), at).toFixed(2)} off along ${long[t.id].toFixed(0)})`);
+  }
 }
 // wormholes: a suggested link between two notes in the sky, written links and declined ones left out
 {
@@ -234,6 +253,15 @@ try {
   await ev(`${A}.step(-300)`); await page.drawn();
   ok((await text(".vgv-legend")).includes("tail = a note recent daily notes name"), "the key explains the tails");
   await page.shot("cosmos-comets");
+  const trails = () => ev(`${A}.trails()`);
+  const t0 = await trails();
+  ok(t0.length > 2 && t0.every(t => t.off < 0.01 && t.long > 0.1 && t.head > t.end * 4), `each body drags a trail that starts on it and fades out behind (${JSON.stringify(t0[0])})`);
+  await ev(`${A}.step(300)`); await page.drawn();
+  const t1 = await trails();
+  ok(t1.every(t => t.off < 0.01) && t1.some((t, i) => Math.hypot(...t.at.map((v, k) => v - t0[i].at[k])) > 0.05), "the trails follow their bodies");
+  await ev(`${A}.step(-300)`); await page.drawn();
+  ok((await text(".vgv-legend")).includes("arc = where a body has just been"), "the key explains the trails");
+  await page.shot("cosmos-trails");
   // wormholes on screen: pressing a throat offers the link, and the host does the writing
   const worms = () => ev(`${A}.worms()`), chosen = () => ev(`${A}.chosen()`), words = () => ev("document.body.innerText");
   const w0 = await worms();
