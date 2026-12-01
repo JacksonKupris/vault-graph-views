@@ -227,10 +227,11 @@ const BREAKS = [
   { what: "a part is filled without regard to how long files take", file: "tests/run.js", from: "times[f] ?? middle", to: "1", test: "test_runner.js" },
 ];
 
-const only = process.argv[2];
+// `node tests/can_fail.js [test file] [words of one check]`: a second argument runs only the breaks whose `what` has those words
+const [only, words] = process.argv.slice(2);
 let bad = 0;
 for (const b of BREAKS) {
-  if (only && !b.test.includes(only)) continue;
+  if ((only && !b.test.includes(only)) || (words && !b.what.includes(words))) continue;
   const file = path.join(root, b.file), was = fs.readFileSync(file, "utf8");
   if (was.split(b.from).length !== 2) { bad++; console.log(`FAIL - can-fail: "${b.from}" should be in ${b.file} exactly once (found ${was.split(b.from).length - 1} times). The code changed: update this line of tests/can_fail.js.`); continue; }
   let r;
