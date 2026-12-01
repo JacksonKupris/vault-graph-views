@@ -105,6 +105,17 @@ export function checkInputs(view, data, inputs) {
 // palette: the plugin's topic colours (its PALETTE), so a note is the same colour here as everywhere else in the plugin
 const PALETTE = ["#4385BE", "#879A39", "#DA702C", "#8B7EC8", "#3AA99F", "#D14D41", "#D0A215", "#CE5D97",
   "#205EA6", "#66800B", "#BC5215", "#5E409D", "#24837B", "#AF3029", "#AD8301", "#A02F6F"];
+// A host may hand over any CSS colour (color-mix(), oklch()); Three.js reads only the simple ones and warns on every
+// frame about the rest. Painting one pixel turns a written-out colour into the #rrggbb the browser would show.
+let pen = null;
+function plain(c) {
+  if (typeof c !== "string" || !c.includes("(") || typeof document === "undefined") return c;
+  if (!pen) { const el = document.createElement("canvas"); el.width = el.height = 1; pen = el.getContext("2d", { willReadFrequently: true }); }
+  pen.clearRect(0, 0, 1, 1); pen.fillStyle = "#000"; pen.fillStyle = c; pen.fillRect(0, 0, 1, 1);
+  return "#" + [...pen.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(v => v.toString(16).padStart(2, "0")).join("");
+}
 export function theme(t) {
-  return Object.assign({ bg: "#14161a", fg: "#dddddd", muted: "#8a8f98", accent: "#6aa9ff", warn: "#f59e0b", palette: PALETTE }, t || {});
+  const out = Object.assign({ bg: "#14161a", fg: "#dddddd", muted: "#8a8f98", accent: "#6aa9ff", warn: "#f59e0b", palette: PALETTE }, t || {});
+  for (const [k, v] of Object.entries(out)) out[k] = Array.isArray(v) ? v.map(plain) : plain(v);
+  return out;
 }

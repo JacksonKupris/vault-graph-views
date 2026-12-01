@@ -43,5 +43,5 @@ export function mountViews(el, { view = "city", data, inputs, onOpen, onAction, 
   if ((def.actions || []).length && typeof onAction !== "function") throw new Error(`vault-graph-views: onAction is required for the ${def.name} view (it asks the host for: ${def.actions.join(", ")})`);
   return runScene(el, def, { data, inputs: inputs || {}, onOpen, onAction, onTilt, motion, theme: withTheme(theme) });
 }
-export { check, checkInputs };
+export { check, checkInputs, withTheme as hostTheme };
 export { bench } from "./bench.js";
