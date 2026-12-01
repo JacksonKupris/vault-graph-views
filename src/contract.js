@@ -96,6 +96,7 @@ export function checkInputs(view, data, inputs) {
     if (!out.length && inp.scan.notes[0] && (typeof inp.scan.notes[0].path !== "string" || typeof inp.scan.notes[0].hits !== "number")) out.push("inputs.scan.notes[0] should be { path: string, hits: number }");
   }
   if (inp.night != null && typeof inp.night !== "boolean") out.push(`inputs.night should be boolean, is ${typeOf(inp.night)}`);
+  if (inp.plan != null && typeof inp.plan !== "string") out.push(`inputs.plan should be string, is ${typeOf(inp.plan)}`);
   if (inp.hour != null && typeof inp.hour !== "number") out.push(`inputs.hour should be number, is ${typeOf(inp.hour)}`);
   if (inp.selected != null && typeof inp.selected !== "string") out.push(`inputs.selected should be string, is ${typeOf(inp.selected)}`);
   return out;

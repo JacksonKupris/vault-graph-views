@@ -30,7 +30,8 @@ function noGraphics(el, def, o) {
 export function runScene(el, def, o) {
   // a scene whose light depends on what it was given (the City by day or night) names its stage from the inputs
   let stage;
-  try { stage = makeStage(el, o.theme, typeof def.stage === "function" ? def.stage(o.inputs) : def.stage); }
+  const asked = typeof def.stage === "function" ? def.stage(o.inputs) : def.stage;
+  try { stage = makeStage(el, o.theme, { ...asked, quality: o.inputs?.quality || null }); }   // a host (or a test) may fix the quality
   catch (e) { console.warn("vault-graph-views: no 3D graphics:", e.message); return noGraphics(el, def, o); }
   const frame = makeFrame(el, o.theme);
   let raf = 0, dead = false, over = null, marks = new Map(), hovering = false, last = 0;

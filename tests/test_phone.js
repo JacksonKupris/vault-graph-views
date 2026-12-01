@@ -14,6 +14,8 @@ try {
   same("the views", views, ["cas9", "genome", "cones", "loadpaths", "modes", "slime", "clock", "foodweb", "subway", "city", "atom", "station", "reactor"]);
   const L = await ev("window.__DATA.nodes.filter(n => !n.ghost && !n.person && !n.moc).map(n => n.id).sort()");
   const scan = { guide: "kiosk", where: "in every note", notes: L.filter((_, i) => i % 9 === 4).map(path => ({ path, hits: 1 })) };
+  // drawn as a phone draws it: this computer may only draw in software, which a phone doesn't
+  await ev(`window.__quality = "light"`);
   for (const view of views) {
     same(`${view} mounts`, await page.mount(view, view === "cas9" ? { scan } : undefined), null);
     await ev(`(${V}.api.hold || (() => {}))(0.25)`);   // a view that rings or grows is held before it is read and tapped (the view itself holds while a finger is down: test_modesview.js)

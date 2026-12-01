@@ -27,7 +27,7 @@
     try {
       window.__views = V.mountViews(host, {
         view, data: data || window.__DATA,
-        inputs: inputs || (NEEDS[view] ? { [NEEDS[view].input]: window[NEEDS[view].global] } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {}),
+        inputs: { ...(inputs || (NEEDS[view] ? { [NEEDS[view].input]: window[NEEDS[view].global] } : view === "cas9" ? { scan: scanFor(q.get("guide")) } : {})), ...(window.__quality ? { quality: window.__quality } : {}) },   // __quality: a test draws as another device would
         onOpen(id) { window.__opened = id; said.textContent = "Open: " + id; },
         onTilt(on) { window.__tilts.push(on); },
         onAction(name, detail) {

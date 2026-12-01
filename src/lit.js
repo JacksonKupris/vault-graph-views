@@ -56,7 +56,8 @@ export function contactShade(feet, { y = 0.02, spread = 2.4, strength = 0.5 } = 
   const map = new CanvasTexture(c);
   const mesh = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: "#000000", map, transparent: true, opacity: strength, depthWrite: false }), Math.max(feet.length, 1));
   const m = new Matrix4();
-  feet.forEach((f, i) => mesh.setMatrixAt(i, m.makeScale(f.w * spread, 1, f.d * spread).setPosition(f.x, y, f.z)));
+  const size = new Vector3();
+  feet.forEach((f, i) => mesh.setMatrixAt(i, m.makeRotationY(f.a || 0).scale(size.set(f.w * spread, 1, f.d * spread)).setPosition(f.x, y, f.z)));
   mesh.count = feet.length; mesh.frustumCulled = false; mesh.userData.backdrop = true;
   return mesh;
 }

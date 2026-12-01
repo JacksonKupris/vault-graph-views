@@ -1,82 +1,56 @@
 // City: the vault as a town, by day or as a neon city at night. Each topic is a district and each note a building in its
 // topic's colour. Height is how much the vault leans on the note, lit windows how recently it was edited, a grey or dark
 // building is stale, a yellow crane stands on a note written this week, a beacon on the roof is an open task, the low pale
-// hall with a flag at a district's front is the topic's map, and notes in no topic are stalls on the street. Cars are a
-// district's activity. Pick a building: its links arc to the buildings it joins and everything else dims.
+// hall with a flag is the topic's map, and notes in no topic are stalls in the market at the front. Cars are a district's
+// activity. The streets are laid out like a real town's (townplans.js), one plan of several. Pick a building: its links arc to the buildings it joins and everything else dims.
 //   data.nodes[]   cluster, inlinks, mentions, bc, recent, words, age, tasks, isolated, moc, born ("2026-11-10": the crane)
 //   data.links     the links drawn as arcs from the picked building (every kind but a wanted one)
 //   inputs.selected  the host's selected note · inputs.night  true for the night look · inputs.hour  the hour the day sky shows
+//   inputs.plan  the town plan's id (PLANS in townplans.js; the first when missing or unknown)
 //   onOpen(id)     a note · onAction("graph") when there are too few notes to build a city
-//   onAction("look", { night })  the person pressed Night or Day: the host keeps the choice and mounts the view again
-import { Mesh, InstancedMesh, BoxGeometry, ConeGeometry, SphereGeometry, CylinderGeometry, IcosahedronGeometry, MeshBasicMaterial, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial, CanvasTexture, RepeatWrapping, SRGBColorSpace, NearestFilter, Matrix4, Color } from "three";
+//   onAction("look", { night, plan })  the person pressed Night, Day or Plan: the host keeps both and mounts the view again
+import { Mesh, InstancedMesh, ExtrudeGeometry, Shape, Vector2, Vector3, BoxGeometry, ConeGeometry, SphereGeometry, CylinderGeometry, IcosahedronGeometry, MeshBasicMaterial, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial, CanvasTexture, RepeatWrapping, SRGBColorSpace, NearestFilter, Matrix4, Color } from "three";
 import { importanceOf, activityOf, staleOf, special, hash } from "../notes.js";
-import { districtsOf, gridDims, scatter, fromMiddle } from "../districts.js";
+import { districtsOf, scatter } from "../districts.js";
+import { PITCH, PLANS, planOf, townPlan, turn, inPoly, offLine, along } from "../townplans.js";
 import { plural, clip } from "../text.js";
 import { sparks } from "../models/parts.js";
 import { surface } from "../surfaces.js";
 import { landscape } from "../terrain.js";
 
-export const PITCH = 2.4;
+export { PITCH };
 // how a note's tower is lit: 0 dark (stale), 1 dim, 2 busy
 export const litLevel = (n, active, stale) => (stale(n) ? 0 : active(n) > 0.3 ? 2 : 1);
 
-// the districts in rows, biggest at the back. A row is as deep as its first district needs, and each district after it in
-// the row is only as wide as its own notes need at that depth, so the pavement is built on. All sizes include the road gap.
 const STALL = 1.7;   // from one stall to the next
-const APRON = 1.2;   // clear ground at a district's front, for its hall and its name
-function districtRows(ds) {
-  const wide = cols => cols * PITCH + 3, deepOf = rows => rows * PITCH + 3 + APRON;
-  const natural = d => { const rows = Math.max(gridDims(d.notes.length).rows, 2); return { rows, cols: Math.max(2, Math.ceil(d.notes.length / rows)) }; };
-  const target = Math.sqrt(ds.reduce((s, d) => s + wide(natural(d).cols) * deepOf(natural(d).rows), 0) * 1.4), rows = [];
-  for (const d of ds) {
-    const row = rows[rows.length - 1], cols = row ? Math.max(2, Math.ceil(d.notes.length / row.rows)) : 0;
-    // it joins the row if it fits across and fills at least half of the narrowest district that deep
-    if (row && row.width + wide(cols) <= target && d.notes.length >= row.rows) { row.list.push({ d, cols }); row.width += wide(cols); }
-    else { const n = natural(d); rows.push({ rows: n.rows, deep: deepOf(n.rows), width: wide(n.cols), list: [{ d, cols: n.cols }] }); }
-  }
-  return rows;
-}
-
 // Where everything stands. Pure (no GPU), so tests check it.
-//   towers [{ n, x, z, w, h, kind: "tower"|"hall"|"stall", d (district index, -1 for a stall), level }]
+//   plan (the id used) · town (what townPlan laid out: blocks, roads, water, greens, monument)
+//   towers [{ n, x, z, a (the way it faces), w, h, kind: "tower"|"hall"|"stall", d (district index, -1 for a stall), level }]
 //   fresh [id]  the towers written in the week before `now`, newest first, at most 15
-//   pads [{ x, z, w, deep, d }] · districts [{ cluster, name, notes, moc, x, z (the middle of its buildings), nameAt, cars }]
+//   districts [{ cluster, name, notes, moc, x, z (its middle), nameAt, cars }]
 //   front (z of the first row of stalls) · market { x, z, w, deep, notes } or null · landmarks [id] (the three tallest)
-export function cityLayout(data, { now = Date.now() } = {}) {
+export function cityLayout(data, { now = Date.now(), plan } = {}) {
   const importance = importanceOf(data.nodes), active = activityOf(data.nodes), stale = staleOf(data);
-  const ds = districtsOf(data), rows = districtRows(ds), towers = [], pads = [], placed = new Set();
-  const across = Math.max(...rows.map(r => r.width), 12), depth = rows.reduce((s, r) => s + r.deep, 0) || 12;
-  let back = -depth / 2, i = 0;
-  for (const row of rows) {
-    // a short row's districts widen a little to line up with the others
-    const k = Math.min(1.25, across / row.width);
-    let left = -(row.width * k) / 2;
-    for (const { d, cols } of row.list) {
-      const w = (cols * PITCH + 3) * k, x = left + w / 2, mid = back + row.deep / 2;
-      left += w;
-      d.x = x; d.z = mid - APRON / 2;
-      const pad = { x, z: mid, w: w - 1.2, deep: row.deep - 1.2, d: i };
-      pads.push(pad); d.nameAt = [x, 0, mid + pad.deep / 2];
-      // the most relied-on notes stand at the district's middle, so each district has a skyline with a peak
-      const spots = fromMiddle(d.notes.length, cols);
-      d.notes.forEach((n, j) => {
-        const side = Math.max(0.7, Math.min(1.8, 0.35 + Math.log1p(n.words || 0) * 0.2)), h = 0.9 + 9 * Math.sqrt(Math.max(0, importance(n))), [dx, dz] = spots[j];
-        towers.push({ n, x: x + dx * PITCH, z: d.z + dz * PITCH, w: side, h, kind: "tower", d: i, level: litLevel(n, active, stale) }); placed.add(n.id);
-      });
-      // the topic's map: a low town hall at the district's front, so it never hides a building
-      if (d.moc) { towers.push({ n: d.moc, x, z: mid + row.deep / 2 - 1.5, w: 1.4, h: 1.1, kind: "hall", d: i, level: 2 }); placed.add(d.moc.id); }
-      d.cars = Math.round(2 + 10 * Math.min(1, d.notes.reduce((s, n) => s + active(n), 0) / 6));
-      i++;
-    }
-    back += row.deep;
-  }
-  // the notes in no district stand in a market on the street at the front: tidy rows, in an order set by their names
+  const ds = districtsOf(data), town = townPlan(plan, ds.map(d => ({ n: d.notes.length, hall: !!d.moc }))), towers = [], placed = new Set();
+  ds.forEach((d, i) => {
+    const block = town.blocks[i];
+    [d.x, d.z] = block.centre; d.nameAt = block.nameAt;
+    // the most relied-on notes take the plan's best lots, so each district has a skyline with a peak
+    d.notes.forEach((n, j) => {
+      const side = Math.max(0.7, Math.min(1.8, 0.35 + Math.log1p(n.words || 0) * 0.2)), h = 0.9 + 9 * Math.sqrt(Math.max(0, importance(n)));
+      towers.push({ n, ...block.lots[j], w: side, h, kind: "tower", d: i, level: litLevel(n, active, stale) }); placed.add(n.id);
+    });
+    // the topic's map: a low town hall on the spot the plan keeps for it
+    if (d.moc) { towers.push({ n: d.moc, ...block.hall, w: 1.4, h: 1.1, kind: "hall", d: i, level: 2 }); placed.add(d.moc.id); }
+    d.cars = Math.round(2 + 10 * Math.min(1, d.notes.reduce((s, n) => s + active(n), 0) / 6));
+  });
+  // the notes in no district stand in a market in front of the town: tidy rows, in an order set by their names
   const loose = data.nodes.filter(n => !special(n) && !placed.has(n.id)).sort((a, b) => hash(a.id) - hash(b.id) || (a.id < b.id ? -1 : 1));
-  const front = back + 3, perRow = Math.max(1, Math.min(Math.floor((across - 2) / STALL), Math.max(8, Math.ceil(Math.sqrt(loose.length * 6)))));
-  const lines = Math.ceil(loose.length / perRow);
+  const across = Math.max(town.bounds.x[1] - town.bounds.x[0], 12), front = town.bounds.z[1] + 3;
+  const perRow = Math.max(1, Math.min(Math.floor((across - 2) / STALL), Math.max(8, Math.ceil(Math.sqrt(loose.length * 6))))), lines = Math.ceil(loose.length / perRow);
   loose.forEach((n, j) => {
     const line = Math.floor(j / perRow), inLine = Math.min(perRow, loose.length - line * perRow);
-    towers.push({ n, x: (j % perRow - (inLine - 1) / 2) * STALL, z: front + line * STALL, w: 0.7, h: 0.8, kind: "stall", d: -1, level: 1 });
+    towers.push({ n, x: (j % perRow - (inLine - 1) / 2) * STALL, z: front + line * STALL, a: 0, w: 0.7, h: 0.8, kind: "stall", d: -1, level: 1 });
   });
   const market = loose.length ? { x: 0, z: front + ((lines - 1) * STALL) / 2, w: Math.min(across, Math.min(perRow, loose.length) * STALL + 0.4), deep: lines * STALL + 0.8, notes: loose.length } : null;
   // the notes written in the last week, newest first, at most 15: the ones a look may mark as new (the cranes)
@@ -84,8 +58,36 @@ export function cityLayout(data, { now = Date.now() } = {}) {
   const fresh = towers.filter(t => t.kind === "tower" && bornAt(t) >= week).sort((a, b) => bornAt(b) - bornAt(a)).slice(0, 15).map(t => t.n.id);
   // the three tallest buildings, which the view names
   const landmarks = towers.filter(t => t.kind === "tower").sort((a, b) => b.h - a.h || (a.n.id < b.n.id ? -1 : 1)).slice(0, 3).map(t => t.n.id);
-  return { towers, pads, districts: ds, front, fresh, landmarks, market, bounds: { x: [-across / 2, across / 2], z: [-depth / 2, market ? market.z + market.deep / 2 + 0.5 : front] } };
+  return { plan: planOf(plan).id, town, towers, districts: ds, front, fresh, landmarks, market, bounds: { x: [-across / 2, across / 2], z: [town.bounds.z[0], market ? market.z + market.deep / 2 + 0.5 : front] } };
 }
+
+// things looked up by where they are: each is filed under every cell of a coarse grid its box touches
+function grid(cell = 3) {
+  const cells = new Map(), key = (i, j) => i * 4096 + j, at = v => Math.floor(v / cell);
+  return {
+    add(item, x0, z0, x1 = x0, z1 = z0) { for (let i = at(x0); i <= at(x1); i++) for (let j = at(z0); j <= at(z1); j++) { const k = key(i, j); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(item); } },
+    near: (x, z) => cells.get(key(at(x), at(z))) || [],
+  };
+}
+// what stands on the ground, so that small things (trees, parked cars, lamps) are only put where there is room
+function groundOf(L) {
+  const houses = grid(), streets = grid();
+  for (const t of L.towers) houses.add(t, t.x - 3, t.z - 3, t.x + 3, t.z + 3);
+  L.town.roads.forEach(r => r.pts.slice(1).forEach(([x, z], i) => { const [u, v] = r.pts[i], pad = r.w / 2 + 2; streets.add({ road: r, seg: [[u, v], [x, z]] }, Math.min(x, u) - pad, Math.min(z, v) - pad, Math.max(x, u) + pad, Math.max(z, v) + pad); }));
+  // is (x, z) within `room` of a building's walls?
+  const built = (x, z, room = 0) => houses.near(x, z).some(t => { const [lx, lz] = turn(0, 0, -t.a, x - t.x, z - t.z); return Math.abs(lx) < t.w / 2 + room && Math.abs(lz) < t.w / 2 + room; });
+  const onStreet = (x, z, room = 0, but = null) => streets.near(x, z).some(s => s.road !== but && offLine(s.seg, x, z) < s.road.w / 2 + room);
+  const wet = (x, z) => L.town.water.some(w => inPoly(w.poly, x, z));
+  const named = (x, z) => L.districts.some(d => Math.hypot(x - d.nameAt[0], z - d.nameAt[2]) < 1.4);
+  return { built, onStreet, wet, named };
+}
+// level slabs of the given outlines, from `floor` up to `top`, as one shape
+function slab(polys, top, floor = -0.17) {
+  const shapes = polys.map(p => new Shape(p.map(([x, z]) => new Vector2(x, -z))));
+  return new ExtrudeGeometry(shapes, { depth: top - floor, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, floor, 0);
+}
+// a thin strip from one point to the next, as [x, z, long, wide, turn]; `over` makes strips meet at corners
+const strip = ([ax, az], [bx, bz], wide, over = 0) => [(ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) + over, wide, Math.atan2(az - bz, bx - ax)];
 
 // a sheet of windows, 8 x 8 to the tile: lit ones coloured, the rest a dim pane; a tower tiles it by its size
 // `colour` is the wall and its panes, `shine` only the lit windows, `gloss` how rough each part is (glass catches the sky)
@@ -121,8 +123,8 @@ const PAINTS = ["#e5e7eb", "#475569", "#b91c1c", "#1d4ed8", "#0f766e"];   // par
 const SPIRE = 2.4, HALL = "#e5e7eb", CRANE = "#facc15", GREY = "#5e626d", NIGHT_STALE = "#6b7280";
 const DAY = {
   night: false,
-  stage: { fog: [55, 170], ambient: 0.45, lit: true, sun: 2.7, around: 0.5, glow: { strength: 0.3, radius: 0.4, threshold: 0.85 } },
-  shine: 0.3, road: "#3a3d46", paint: "#c9ccd4",
+  stage: { fog: [55, 135], ambient: 0.45, lit: true, sun: 2.7, around: 0.5, glow: { strength: 0.3, radius: 0.4, threshold: 0.85 } },
+  shine: 0.3, road: "#3a3d46", paint: "#c9ccd4", green: "#6f9e55", water: "#4d86ad",
   // the colour of the sky's glow at an hour of the day (night, dawn, day, dusk), and how far the land sinks into the theme behind it
   sky: h => (h < 5 || h >= 21 ? "#4f5fc4" : h < 8 ? "#f9a8d4" : h < 17 ? "#7dd3fc" : "#fb923c"), land: { dim: 0.75, light: 0.15 }, cobble: "#c2b8a3", door: "#4a3428",
   // the sheet is multiplied by the building's colour: a pale wall takes the topic's colour, a pane stays dark, a lit window warm
@@ -135,7 +137,7 @@ const DAY = {
 const NIGHT = {
   night: true,
   stage: { fog: [55, 170], ambient: 0.55, lit: true, sun: 0.45, around: 0.25, glow: { strength: 0.55, radius: 0.55, threshold: 0.62 } },
-  shine: 1.1, road: "#15151f", paint: "#4b4b66", land: { dim: 0.85, light: 0.85 }, cobble: "#3b4264", door: "#b98a45",
+  shine: 1.1, road: "#15151f", paint: "#4b4b66", green: "#1f3d33", water: "#1b3358", land: { dim: 0.85, light: 0.85 }, cobble: "#3b4264", door: "#b98a45",
   sheet: { wall: "#2a2a36", pane: "#3a3a4a", lit: ["#22d3ee", "#f472b6", "#facc15", "#a5f3fc"] },
   windows: "#22d3ee", stale: { color: NIGHT_STALE, word: "dark" }, beacon: { color: "#fb7185", name: "pink" }, stall: "#facc15", arc: "#22d3ee", lamp: "#ff9be0", glow: "#e0f2fe",
   wall: (c, level) => mix(c, "#ffffff", level === 0 ? 0.55 : 0.3).multiplyScalar(level === 0 ? 0.5 : 1),
@@ -144,18 +146,19 @@ const NIGHT = {
   awnings: ["#f472b6", "#22d3ee", "#facc15"], kerb: 0.85, tint: 0.7,
 };
 const lookOf = inputs => (inputs && inputs.night ? NIGHT : DAY);
-const words = look => ({
+const words = (look, plan) => ({
   stat: s => `${plural(s.towers, "building")} · ${s.fresh} new this week · tallest: ${s.tallest}`,
-  plain: `Picture your notes as a town. A tall building is a note everything else leans on. Lit windows mean someone has been in it lately; a ${look.stale.word} building has been left alone for a long time.`,
+  plain: `Picture your notes as a town. A tall building is a note everything else leans on. Lit windows mean someone has been in it lately; a ${look.stale.word} building has been left alone for a long time. The streets are laid out like ${plan.like}.`,
   about: `Each topic is a district and each note a building in the topic's colour. Height is how many notes link to it and how much runs through it; lit windows are how recently it was edited; ${look.stale.word} is stale. A crane stands on a note written this week, a ${look.beacon.name} beacon is an open task, the pale hall with a flag is the topic's map, a stall on the street is a note in no topic, and the three tallest buildings carry a gold spire and their names.`,
   legend: [{ color: look.windows, text: "height = relied on, windows = recent" }, { color: look.stale.color, text: `${look.stale.word} = stale` }, { color: CRANE, text: "crane = new this week" }, { color: look.beacon.color, text: "beacon = open task" }, { color: HALL, text: "hall = the topic's map" }],
 });
 export const city = {
   id: "city", name: "City", hint: "Notes as buildings: tall = relied on, lit = recent, grey or dark = stale; town halls are maps",
-  home: { yaw: 0.45, pitch: 0.56, dist: 58, min: 12, max: 140 }, stage: inputs => ({ ...lookOf(inputs).stage, quality: (inputs && inputs.quality) || null }),   // a host (or a test) may fix the quality
+  home: { yaw: 0.45, pitch: 0.56, dist: 58, min: 12, max: 140 }, stage: inputs => lookOf(inputs).stage,
   actions: ["graph", "look"],
   build({ stage, frame, data, inputs, onOpen, onAction, theme, invalidate }) {
-    const look = lookOf(inputs), text = words(look), L = cityLayout(data), T = L.towers, own = T.filter(t => t.kind !== "stall");
+    const look = lookOf(inputs), plan = planOf(inputs.plan), next = PLANS[(PLANS.indexOf(plan) + 1) % PLANS.length], text = words(look, plan);
+    const L = cityLayout(data, { plan: plan.id }), T = L.towers, own = T.filter(t => t.kind !== "stall");
     if (own.length < 3) {
       const stat = () => plural(T.length, "note");
       frame.stat(stat());
@@ -167,7 +170,11 @@ export const city = {
     const nb = new Map(), join = (a, b) => { if (!nb.has(a)) nb.set(a, new Set()); nb.get(a).add(b); };
     for (const l of data.links) if (l.kind !== "wanted" && byId.has(l.source) && byId.has(l.target)) { join(l.source, l.target); join(l.target, l.source); }
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const m4 = new Matrix4();
+    const m4 = new Matrix4(), size = new Vector3();
+    // one copy's matrix: sized, turned to face `a`, set down
+    const place = (x, y, z, sx, sy, sz, a = 0) => m4.makeRotationY(a).scale(size.set(sx, sy, sz)).setPosition(x, y, z);
+    // a point given from a building's middle, in the building's own turn
+    const by = (t, lx, y, lz) => { const [x, z] = turn(t.x, t.z, t.a, lx, lz); return [x, y, z]; };
 
     // a look with a sky stands under the hour's sky on open ground that fades into its haze (kept near the theme's background, so the frame's text still reads)
     const hour = typeof inputs.hour === "number" ? inputs.hour : new Date().getHours(), night = hour < 5 || hour >= 21;
@@ -182,47 +189,48 @@ export const city = {
     const land = landscape(stage, { core: { x: [L.bounds.x[0] - 1.5, L.bounds.x[1] + 1.5], z: [L.bounds.z[0] - 1.5, L.bounds.z[1] + 1] }, base: glow ? theme.bg : "#0e121c", dim: darkTheme ? look.land.dim : look.land.light });
     add(land.group);
 
-    // the districts' streets: a dark pad tinted with the topic's colour, and the street of stalls in front
+    // each district's ground, tinted with its topic's colour, with the plan's green squares and water on it
     const solid = () => stage.material("matte", "#ffffff");   // lit, taking each instance's colour
-    const pads = add(new InstancedMesh(new BoxGeometry(1, 0.1, 1), surface(solid(), "paving"), L.pads.length));
-    L.pads.forEach((p, i) => { pads.setMatrixAt(i, m4.makeScale(p.w, 1, p.deep).setPosition(p.x, -0.05, p.z)); pads.setColorAt(i, mix(theme.palette[L.districts[p.d].cluster % theme.palette.length], theme.bg, look.tint)); });
+    const hue = d => theme.palette[L.districts[d].cluster % theme.palette.length];
+    const pads = L.town.blocks.map((b, d) => add(new Mesh(slab([b.poly], 0), surface(stage.material("matte", mix(hue(d), theme.bg, look.tint)), "paving"))));
+    const sheet = (list, top, colour, kind, floor) => {
+      if (!list.length) return null;
+      const mesh = add(new Mesh(slab(list.map(s => s.poly), top, floor), surface(stage.material("matte", colour), kind)));
+      mesh.userData.backdrop = true;
+      return mesh;
+    };
+    const greens = sheet(L.town.greens, 0.03, dim(look.green), "grass"), water = sheet(L.town.water, 0.05, dim(look.water), "water");
     const market = L.market || { x: 0, z: L.front, w: 0, deep: 0 };
     const street = add(new Mesh(new BoxGeometry(1, 0.1, 1), surface(stage.material("matte", dim(look.cobble)), "cobble")));
     street.scale.set(market.w, 1, market.deep); street.position.set(market.x, -0.06, market.z); street.visible = !!L.market;
-    // the lit kerbs of the night town: a strip along each side of a district
-    const kerbAt = look.kerb ? L.pads.flatMap(p => [[p.x, p.z - p.deep / 2, p.w, 0.14, p.d], [p.x, p.z + p.deep / 2, p.w, 0.14, p.d], [p.x - p.w / 2, p.z, 0.14, p.deep, p.d], [p.x + p.w / 2, p.z, 0.14, p.deep, p.d]]) : [];
+    // the lit kerbs of the night town: a strip along each edge of a district
+    const kerbAt = look.kerb ? L.town.blocks.flatMap((b, d) => b.poly.map((p, i) => [...strip(p, b.poly[(i + 1) % b.poly.length], 0.14, 0.1), d])) : [];
     const kerbs = add(new InstancedMesh(new BoxGeometry(1, 0.06, 1), stage.material("light", "#ffffff"), Math.max(kerbAt.length, 1)));
     kerbs.count = kerbAt.length; kerbs.frustumCulled = false; kerbs.userData.backdrop = true;
-    const kerbColour = d => new Color(theme.palette[L.districts[d].cluster % theme.palette.length]).multiplyScalar(look.kerb);
-    kerbAt.forEach(([x, z, sx, sz, d], i) => { kerbs.setMatrixAt(i, m4.makeScale(sx, 1, sz).setPosition(x, 0.03, z)); kerbs.setColorAt(i, kerbColour(d)); });
-    // a road round each district, a little below its pavement, with a dashed line along the middle of each side
-    const roadAt = [], dash = [];
-    for (const p of L.pads) {
-      const hx = p.w / 2 + 0.55, hz = p.deep / 2 + 0.55;
-      for (const side of [-1, 1]) {
-        roadAt.push([p.x, p.z + side * hz, p.w + 2.2, 1.1], [p.x + side * hx, p.z, 1.1, p.deep]);
-        for (let o = -hx + 0.4; o < hx; o += 1.2) dash.push([p.x + o, p.z + side * hz, 0.5, 0.06]);
-        for (let o = -hz + 0.4; o < hz; o += 1.2) dash.push([p.x + side * hx, p.z + o, 0.06, 0.5]);
-      }
-    }
-    const flat = (list, y, colour, kind) => {
-      const paint = stage.material("matte", colour), mesh = add(new InstancedMesh(new BoxGeometry(1, 0.04, 1), kind ? surface(paint, kind) : paint, Math.max(list.length, 1)));
-      list.forEach(([x, z, sx, sz], i) => mesh.setMatrixAt(i, m4.makeScale(sx, 1, sz).setPosition(x, y, z)));
+    const kerbColour = d => new Color(hue(d)).multiplyScalar(look.kerb);
+    kerbAt.forEach(([x, z, long, wide, a, d], i) => { kerbs.setMatrixAt(i, place(x, 0.05, z, long, 1, wide, a)); kerbs.setColorAt(i, kerbColour(d)); });
+    // the plan's streets, a strip to each stretch, with a dashed line along the middle
+    const roadAt = L.town.roads.flatMap(r => r.pts.slice(1).map((p, i) => strip(r.pts[i], p, r.w, r.w * 0.6)));
+    const dash = L.town.roads.flatMap(r => { const way = along(r.pts); return Array.from({ length: Math.floor(way.length / 1.2) }, (_, i) => { const p = way.at(0.6 + i * 1.2); return [p.x, p.z, 0.5, 0.06, Math.atan2(-p.dz, p.dx)]; }); });
+    const flat = (list, y, tall, colour, kind) => {
+      const paint = stage.material("matte", colour), mesh = add(new InstancedMesh(new BoxGeometry(1, 1, 1), kind ? surface(paint, kind) : paint, Math.max(list.length, 1)));
+      list.forEach(([x, z, long, wide, a], i) => mesh.setMatrixAt(i, place(x, y - tall / 2, z, long, tall, wide, a)));
       mesh.count = list.length; mesh.frustumCulled = false; mesh.userData.backdrop = true;
       return mesh;
     };
-    const roads = flat(roadAt, -0.1, dim(look.road), "asphalt"), marks = flat(dash, -0.075, dim(look.paint));
-    const feet = add(stage.contact(T.map(t => ({ x: t.x, z: t.z, w: t.w, d: t.w })), { y: 0.012, spread: 2.1, strength: 0.45 }));
+    const roads = flat(roadAt, 0.09, 0.25, dim(look.road), "asphalt"), marks = flat(dash, 0.115, 0.03, dim(look.paint));
+    const feet = add(stage.contact(T.map(t => ({ x: t.x, z: t.z, w: t.w, d: t.w, a: t.a })), { y: 0.13, spread: 2.1, strength: 0.45 }));
 
     // one mesh a lit level: the walls of every tower of that level, windows tiled by the tower's size, tinted by its district
     const parts = [0, 1, 2].map(level => {
       const list = T.filter(t => t.level === level && t.kind === "tower"), pos = [], uv = [], idx = [];
       list.forEach(t => {
-        const hw = t.w / 2, o = (hash(t.n.id) % 8) / 8;
-        for (const [ax, az, bx, bz] of [[-hw, -hw, hw, -hw], [hw, -hw, hw, hw], [hw, hw, -hw, hw], [-hw, hw, -hw, -hw]]) {
+        const hw = t.w / 2, o = (hash(t.n.id) % 8) / 8, c = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]].map(([x, z]) => turn(t.x, t.z, t.a, x, z));
+        for (const [i, [ax, az]] of c.entries()) {
+          const [bx, bz] = c[(i + 1) % 4];
           // a tile is 4 stage units, so a window is half a unit and a tower of ten units has a score of floors
           const k = pos.length / 3, run = Math.hypot(bx - ax, bz - az) / 4, rise = t.h / 4;
-          pos.push(t.x + ax, 0, t.z + az, t.x + bx, 0, t.z + bz, t.x + bx, t.h, t.z + bz, t.x + ax, t.h, t.z + az);
+          pos.push(ax, 0, az, bx, 0, bz, bx, t.h, bz, ax, t.h, az);
           uv.push(o, 0, o + run, 0, o + run, rise, o, rise);
           idx.push(k, k + 2, k + 1, k, k + 3, k + 2);   // wound so each wall faces away from its tower
         }
@@ -247,7 +255,7 @@ export const city = {
     const crowned = T.filter(t => crownOf(t) > 0);
     const crowns = add(new InstancedMesh(new BoxGeometry(1, 1, 1), surface(solid(), "plaster"), Math.max(crowned.length, 1)));
     crowns.count = crowned.length; crowns.frustumCulled = false;
-    crowned.forEach((t, i) => { const c = crownOf(t); crowns.setMatrixAt(i, m4.makeScale(t.w * 0.66, c, t.w * 0.66).setPosition(t.x, t.h + 0.12 + c / 2, t.z)); crowns.setColorAt(i, look.wall(neon(t), t.level).multiplyScalar(0.7)); });
+    crowned.forEach((t, i) => { const c = crownOf(t); crowns.setMatrixAt(i, place(t.x, t.h + 0.12 + c / 2, t.z, t.w * 0.66, c, t.w * 0.66, t.a)); crowns.setColorAt(i, look.wall(neon(t), t.level).multiplyScalar(0.7)); });
     const marked = L.landmarks.map(id => byId.get(id)), masts = crowned.filter(t => hash(t.n.id) % 3 === 0 && !marked.includes(t));
     const mastMesh = add(new InstancedMesh(new BoxGeometry(1, 1, 1), stage.material("metal", "#ffffff"), Math.max(masts.length, 1)));
     mastMesh.count = masts.length; mastMesh.frustumCulled = false;
@@ -258,37 +266,47 @@ export const city = {
     marked.forEach((t, i) => spires.setMatrixAt(i, m4.makeScale(1, SPIRE, 1).setPosition(t.x, t.h + 0.12 + crownOf(t) + SPIRE / 2, t.z)));
     const stallList = T.filter(t => t.kind === "stall"), awnings = add(new InstancedMesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), solid(), Math.max(stallList.length, 1)));
     awnings.count = stallList.length; awnings.frustumCulled = false;
-    stallList.forEach((t, i) => { awnings.setMatrixAt(i, m4.makeScale(t.w * 1.5, 0.42, t.w * 1.5).setPosition(t.x, t.h + 0.21, t.z)); awnings.setColorAt(i, new Color(look.awnings[hash(t.n.id) % look.awnings.length])); });
-    // each district's cars drive the two roads along it, one way on each
-    const cars = L.districts.flatMap((d, n) => Array.from({ length: d.cars }, (_, i) => {
-      const [u, v] = scatter(`car:${d.cluster}:${i}`), pad = L.pads[n], way = i % 2 ? 1 : -1;
-      return { pad, u, v: (0.02 + v * 0.05) * way, y: 0.06, z: way * (pad.deep / 2 + 0.3), c: look.cars[i % 2] };
-    }));
-    const carMesh = add(new InstancedMesh(new BoxGeometry(0.62, 0.22, 0.3), stage.material(look.night ? "light" : "matte", "#ffffff"), Math.max(cars.length, 1)));
+    stallList.forEach((t, i) => { awnings.setMatrixAt(i, place(t.x, t.h + 0.21, t.z, t.w * 1.5, 0.42, t.w * 1.5, t.a)); awnings.setColorAt(i, new Color(look.awnings[hash(t.n.id) % look.awnings.length])); });
+    const ground = groundOf(L);
+    // a few side streets are for parking: the moving cars leave them free
+    const ways = L.town.roads.map((r, i) => ({ r, way: along(r.pts), parks: r.d >= 0 && hash(`kerbside:${i}`) % 4 === 0 })).filter(w => w.way.length > 1.5);
+    const driven = ways.filter(w => !w.parks).length ? ways.filter(w => !w.parks) : ways;
+    // each district's cars drive its own streets (the town's shared ones if it has none), one way on each side
+    const cars = L.districts.flatMap((d, n) => {
+      const own = driven.filter(w => w.r.d === n), list = own.length ? own : driven, total = list.reduce((s, w) => s + w.way.length, 0);
+      return Array.from({ length: list.length ? d.cars : 0 }, (_, i) => {
+        const [u, v] = scatter(`car:${d.cluster}:${i}`);
+        let left = u * total, k = 0;
+        while (k < list.length - 1 && left > list[k].way.length) left -= list[k++].way.length;
+        return { street: list[k], from: left, side: i % 2 ? 1 : -1, speed: 0.4 + v * 0.7, c: look.cars[i % 2] };
+      });
+    });
+    const carMesh = add(new InstancedMesh(new BoxGeometry(0.5, 0.2, 0.26), stage.material(look.night ? "light" : "matte", "#ffffff"), Math.max(cars.length, 1)));
     carMesh.count = cars.length; carMesh.frustumCulled = false; cars.forEach((c, i) => carMesh.setColorAt(i, new Color(c.c)));
-    // some stand parked along the side streets, which the moving ones leave free
-    const parked = L.pads.flatMap((p, n) => [-1, 1].flatMap(side => {
+    // parked cars stand along those streets, clear of buildings, crossings and water
+    const parked = ways.filter(w => w.parks).flatMap(({ r, way }, n) => [-1, 1].flatMap(side => {
       const spots = [];
-      for (let z = -p.deep / 2 + 0.8; z <= p.deep / 2 - 0.8; z += 0.9) {
-        const [u, v] = scatter(`park:${L.districts[n].cluster}:${side}:${z.toFixed(1)}`);
-        if (u < 0.32 || (side === 1 && !spots.length)) spots.push({ x: p.x + side * (p.w / 2 + 0.27), z: p.z + z, c: PAINTS[Math.floor(v * PAINTS.length) % PAINTS.length] });
+      for (let s = 0.7; s < way.length - 0.5; s += 0.9) {
+        const [u, v] = scatter(`park:${n}:${side}:${s.toFixed(1)}`), p = way.at(s), off = side * (r.w / 2 - 0.14);
+        const x = p.x - p.dz * off, z = p.z + p.dx * off;
+        if ((u < 0.35 || (side === 1 && !spots.length)) && !ground.built(x, z, 0.14) && !ground.onStreet(x, z, -0.1, r) && !ground.wet(x, z)) spots.push({ x, z, a: Math.atan2(-p.dz, p.dx), c: PAINTS[Math.floor(v * PAINTS.length) % PAINTS.length] });
       }
       return spots;
     }));
-    const parkMesh = add(new InstancedMesh(new BoxGeometry(0.3, 0.2, 0.62), solid(), Math.max(parked.length, 1)));
+    const parkMesh = add(new InstancedMesh(new BoxGeometry(0.5, 0.18, 0.24), solid(), Math.max(parked.length, 1)));
     parkMesh.count = parked.length; parkMesh.frustumCulled = false; parkMesh.userData.backdrop = true;
-    parked.forEach((c, i) => { parkMesh.setMatrixAt(i, m4.makeTranslation(c.x, 0.04, c.z)); parkMesh.setColorAt(i, dim(c.c)); });
+    parked.forEach((c, i) => { parkMesh.setMatrixAt(i, place(c.x, 0.18, c.z, 1, 1, 1, c.a)); parkMesh.setColorAt(i, dim(c.c)); });
     // the cabs: the moving cars' first, then the parked ones', turned their way
-    const cabs = add(new InstancedMesh(new BoxGeometry(0.3, 0.14, 0.26), stage.material("glass", "#9fb8d0"), Math.max(cars.length + parked.length, 1)));
+    const cabs = add(new InstancedMesh(new BoxGeometry(0.22, 0.13, 0.22), stage.material("glass", "#9fb8d0"), Math.max(cars.length + parked.length, 1)));
     cabs.count = cars.length + parked.length; cabs.frustumCulled = false; cabs.userData.backdrop = true;
-    const turned = new Matrix4().makeRotationY(Math.PI / 2);
-    parked.forEach((c, i) => cabs.setMatrixAt(cars.length + i, m4.copy(turned).setPosition(c.x, 0.2, c.z)));
+    parked.forEach((c, i) => cabs.setMatrixAt(cars.length + i, place(c.x, 0.33, c.z, 1, 1, 1, c.a)));
     const arcs = add(new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: look.arc, transparent: true, opacity: 0.9 }))); arcs.frustumCulled = false;
 
     // a crane on each of the newest towers and a flag over each town hall: thin boxes in one mesh
     const cranes = L.fresh.map(id => byId.get(id)), halls = T.filter(t => t.kind === "hall"), bars = [], small = [];   // small things are backdrop: they never move the camera
-    for (const t of cranes) bars.push([t.x + t.w / 2, t.h + 0.8, t.z + t.w / 2, 0.09, 1.6, 0.09, CRANE], [t.x + t.w / 2 - 0.45, t.h + 1.55, t.z + t.w / 2, 1.5, 0.09, 0.09, CRANE]);
-    for (const t of halls) bars.push([t.x, t.h + 0.7, t.z, 0.07, 1.4, 0.07, "#94a3b8"], [t.x + 0.32, t.h + 1.2, t.z, 0.6, 0.36, 0.05, theme.palette[L.districts[t.d].cluster % theme.palette.length]]);
+    // each bar is [x, y, z, wide, tall, deep, colour, turn]
+    for (const t of cranes) bars.push([...by(t, t.w / 2, t.h + 0.8, t.w / 2), 0.09, 1.6, 0.09, CRANE, t.a], [...by(t, t.w / 2 - 0.45, t.h + 1.55, t.w / 2), 1.5, 0.09, 0.09, CRANE, t.a]);
+    for (const t of halls) bars.push([t.x, t.h + 0.7, t.z, 0.07, 1.4, 0.07, "#94a3b8", t.a], [...by(t, 0.32, t.h + 1.2, 0), 0.6, 0.36, 0.05, hue(t.d), t.a]);
     // a rim round each roof that carries no crown, and on it a water tank or some plant, so no tower ends in a bare lid
     const bare = T.filter(t => t.kind === "tower" && !crownOf(t));
     const free = bare.filter(t => !(t.n.tasks > 0) && !marked.includes(t)), tanked = free.filter((t, i) => i === 0 || hash(`tank:${t.n.id}`) % 4 === 0);
@@ -296,43 +314,50 @@ export const city = {
     rims.count = bare.length * 4; rims.frustumCulled = false; rims.userData.backdrop = true;
     bare.forEach((t, i) => {
       const e = t.w * 0.52 - 0.035, long = t.w * 1.04;
-      [[0, -e, long, 0.07], [0, e, long, 0.07], [-e, 0, 0.07, long], [e, 0, 0.07, long]].forEach(([x, z, sx, sz], k) => rims.setMatrixAt(i * 4 + k, m4.makeScale(sx, 0.12, sz).setPosition(t.x + x, t.h + 0.17, t.z + z)));
+      [[0, -e, long, 0.07], [0, e, long, 0.07], [-e, 0, 0.07, long], [e, 0, 0.07, long]].forEach(([x, z, sx, sz], k) => rims.setMatrixAt(i * 4 + k, place(...by(t, x, t.h + 0.17, z), sx, 0.12, sz, t.a)));
     });
     const tanks = add(new InstancedMesh(new CylinderGeometry(0.5, 0.5, 1, 10), stage.material("metal", "#b7bcc6"), Math.max(tanked.length, 1)));
     tanks.count = tanked.length; tanks.frustumCulled = false; tanks.userData.backdrop = true;
-    tanked.forEach((t, i) => { tanks.setMatrixAt(i, m4.makeScale(t.w * 0.42, 0.34, t.w * 0.42).setPosition(t.x, t.h + 0.47, t.z)); for (const side of [-1, 1]) small.push([t.x + side * t.w * 0.14, t.h + 0.21, t.z, 0.05, 0.2, 0.05, "#6b7280"]); });
-    for (const t of bare) if (!tanked.includes(t)) { const [u, v] = scatter(`roof:${t.n.id}`); bars.push([t.x + (u - 0.5) * t.w * 0.4, t.h + 0.24, t.z + (v - 0.5) * t.w * 0.4, t.w * 0.3, 0.24, t.w * 0.24, "#8b92a3"]); }
-    // street lamps along each district's edge: a post here, its glow below
+    tanked.forEach((t, i) => { tanks.setMatrixAt(i, m4.makeScale(t.w * 0.42, 0.34, t.w * 0.42).setPosition(t.x, t.h + 0.47, t.z)); for (const side of [-1, 1]) small.push([...by(t, side * t.w * 0.14, t.h + 0.21, 0), 0.05, 0.2, 0.05, "#6b7280", t.a]); });
+    for (const t of bare) if (!tanked.includes(t)) { const [u, v] = scatter(`roof:${t.n.id}`); bars.push([...by(t, (u - 0.5) * t.w * 0.4, t.h + 0.24, (v - 0.5) * t.w * 0.4), t.w * 0.3, 0.24, t.w * 0.24, "#8b92a3", t.a]); }
+    // street lamps beside the streets, where there is room: a post here, its glow below
     const lamps = [], LAMP = 4.8;
-    for (const p of L.pads) for (let k = 0; k <= Math.floor(p.w / LAMP); k++) { const o = -p.w / 2 + 0.3 + k * LAMP; lamps.push([p.x + o, 0.5, p.z - p.deep / 2 + 0.3], [p.x + o, 0.5, p.z + p.deep / 2 - 0.3]); }
-    for (const [x, , z] of lamps) small.push([x, 0.24, z, 0.05, 0.48, 0.05, "#4b5563"]);
-    // a door at the foot of every tower, in the wall that faces the opening view
+    for (const { r, way } of ways) for (let s = 0.4; s < way.length; s += LAMP) {
+      const p = way.at(s), off = r.w / 2 + 0.12, x = p.x - p.dz * off, z = p.z + p.dx * off;
+      if (!ground.built(x, z, 0.1) && !ground.onStreet(x, z, 0, r) && !ground.wet(x, z)) lamps.push([x, 0.6, z]);
+    }
+    for (const [x, , z] of lamps) small.push([x, 0.3, z, 0.05, 0.6, 0.05, "#4b5563"]);
+    // a door at the foot of every tower, in the wall that faces its street
     const doored = T.filter(t => t.kind === "tower"), doors = add(new InstancedMesh(new BoxGeometry(1, 1, 1), stage.material(look.night ? "light" : "matte", look.door), Math.max(doored.length, 1)));
     doors.count = doored.length; doors.frustumCulled = false; doors.userData.backdrop = true;
-    const doorAt = doored.map(t => [t.x, 0.23, t.z + t.w / 2 + 0.02]);
-    doorAt.forEach((at, i) => doors.setMatrixAt(i, m4.makeScale(doored[i].w * 0.24, 0.46, 0.04).setPosition(...at)));
+    const doorAt = doored.map(t => by(t, 0, 0.23, t.w / 2 + 0.02));
+    doorAt.forEach((at, i) => doors.setMatrixAt(i, place(...at, doored[i].w * 0.24, 0.46, 0.04, doored[i].a)));
     const boxes = list => {
       const mesh = add(new InstancedMesh(new BoxGeometry(1, 1, 1), solid(), Math.max(list.length, 1)));
       mesh.count = list.length; mesh.frustumCulled = false;
-      list.forEach(([x, y, z, sx, sy, sz, c], i) => { mesh.setMatrixAt(i, m4.makeScale(sx, sy, sz).setPosition(x, y, z)); mesh.setColorAt(i, new Color(c)); });
+      list.forEach(([x, y, z, sx, sy, sz, c, a], i) => { mesh.setMatrixAt(i, place(x, y, z, sx, sy, sz, a)); mesh.setColorAt(i, new Color(c)); });
       return mesh;
     };
     const extras = boxes(bars), posts = boxes(small);
     posts.userData.backdrop = true;
+    const monument = boxes(L.town.monument);   // the plan's own landmark: an arch, a castle keep, twin towers
+    monument.userData.backdrop = true;
     // a pitched roof on each town hall
     const gables = add(new InstancedMesh(new ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4), surface(solid(), "paving", { units: 0.9 }), Math.max(halls.length, 1)));
     gables.count = halls.length; gables.frustumCulled = false;
-    halls.forEach((t, i) => { gables.setMatrixAt(i, m4.makeScale(t.w * 1.12, 0.5, t.w * 1.12).setPosition(t.x, t.h + 0.25, t.z)); gables.setColorAt(i, new Color(HALL).multiplyScalar(0.75)); });
-    // trees along the inside of each pavement, wherever no building stands
-    const inside = (x, z) => T.some(t => Math.abs(x - t.x) < t.w / 2 + 0.35 && Math.abs(z - t.z) < t.w / 2 + 0.35), treeAt = [];
-    for (const p of L.pads) {
-      const hx = p.w / 2 - 0.75, hz = p.deep / 2 - 0.75, spots = [];
-      for (let o = -hx; o <= hx; o += 1.5) spots.push([p.x + o, p.z - hz], [p.x + o, p.z + hz]);
-      for (let o = -hz + 1.5; o < hz; o += 1.5) spots.push([p.x - hx, p.z + o], [p.x + hx, p.z + o]);
-      for (const [x, z] of spots) {
-        const [u, v] = scatter(`tree:${x.toFixed(1)}:${z.toFixed(1)}`);
-        if (u > 0.4 && !inside(x, z)) treeAt.push([x, z, 0.75 + v * 0.5]);
-      }
+    halls.forEach((t, i) => { gables.setMatrixAt(i, place(t.x, t.h + 0.25, t.z, t.w * 1.12, 0.5, t.w * 1.12, t.a)); gables.setColorAt(i, new Color(HALL).multiplyScalar(0.75)); });
+    // trees on the green squares and beside the streets, wherever there is room
+    const spots = [];
+    for (const g of L.town.greens) {
+      const xs = g.poly.map(p => p[0]), zs = g.poly.map(p => p[1]);
+      for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 1.2) for (let z = Math.min(...zs) + 0.5; z < Math.max(...zs); z += 1.2) if (inPoly(g.poly, x, z)) spots.push([x, z, 0.3]);
+    }
+    for (const { r, way } of ways) for (let s = 0.9; s < way.length - 0.5; s += 1.7) for (const side of [-1, 1]) { const p = way.at(s), off = side * (r.w / 2 + 0.35); spots.push([p.x - p.dz * off, p.z + p.dx * off, 0.55]); }
+    const treeAt = [], planted = grid(1);
+    for (const [x, z, thin] of spots) {
+      const [u, v] = scatter(`tree:${x.toFixed(1)}:${z.toFixed(1)}`);
+      if (u <= thin || ground.built(x, z, 0.3) || ground.onStreet(x, z, 0.12) || ground.wet(x, z) || ground.named(x, z) || planted.near(x, z).some(([px, pz]) => Math.hypot(x - px, z - pz) < 0.7)) continue;
+      treeAt.push([x, z, 0.75 + v * 0.5]); planted.add([x, z], x - 0.7, z - 0.7, x + 0.7, z + 0.7);
     }
     const roundAt = treeAt.filter((_, i) => scatter(`kind:${i}`)[0] > 0.55), pointAt = treeAt.filter(p => !roundAt.includes(p));
     const stand = (list, geometry, material, up, colours) => {
@@ -365,7 +390,7 @@ export const city = {
       }
       T.forEach((t, i) => {
         const stall = t.kind === "stall" || t.kind === "hall", w = stall ? t.w : t.w * 1.04;
-        roofs.setMatrixAt(i, m4.makeScale(w, stall ? t.h : 0.12, w).setPosition(t.x, stall ? t.h / 2 : t.h + 0.06, t.z));
+        roofs.setMatrixAt(i, place(t.x, stall ? t.h / 2 : t.h + 0.06, t.z, w, stall ? t.h : 0.12, w, t.a));
         roofs.setColorAt(i, mix(neon(t), theme.bg, showing(t) ? (t.level === 0 ? 0.55 : 0) : 0.85));
       });
       bare.forEach((t, i) => { const c = look.wall(neon(t), t.level).multiplyScalar(showing(t) ? 0.85 : 0.18); for (let k = 0; k < 4; k++) rims.setColorAt(i * 4 + k, c); });
@@ -402,17 +427,24 @@ export const city = {
     const noMap = L.districts.filter(d => !d.moc);
     if (noMap.length) insights.push({ text: `${plural(noMap.length, "district")} have no town hall: the topic has no map note. The biggest is ${noMap[0].name}.`, label: "Show district", run: () => goTo(L.districts.indexOf(noMap[0])) });
     frame.explain({ plain: text.plain, about: text.about, legend: text.legend, insights });
-    frame.controls({ lines: ["Pick a building to see what it links to"], buttons: [{ label: look.night ? "Day" : "Night", title: look.night ? "Show the city by day" : "Show the city at night", run: () => onAction("look", { night: !look.night }) }] });
+    frame.controls({ lines: ["Pick a building to see what it links to"], buttons: [
+      { label: look.night ? "Day" : "Night", title: look.night ? "Show the city by day" : "Show the city at night", run: () => onAction("look", { night: !look.night, plan: plan.id }) },
+      { label: `Plan: ${plan.name}`, title: "Show the next city plan", run: () => onAction("look", { night: look.night, plan: next.id }) },
+    ] });
     paint();
     const started = performance.now();
-    const carAt = (c, t) => [c.pad.x + ((((c.u + c.v * t) % 1) + 1) % 1 - 0.5) * c.pad.w, c.y, c.pad.z + c.z];
-    const onRoad = ([x, y, z]) => y < 0.5 && L.pads.some(p => Math.abs(x - p.x) <= p.w / 2 + 1.1 && Math.abs(Math.abs(z - p.z) - (p.deep / 2 + 0.55)) <= 0.55);
+    // where a car is after `t` seconds: along its street, a little to its side, heading the way it goes
+    const carAt = (c, t) => {
+      const { way, r } = c.street, run = way.length, p = way.at((((c.from + c.side * c.speed * t) % run) + run) % run), off = c.side * r.w * 0.2;
+      return [p.x - p.dz * off, 0.19, p.z + p.dx * off, Math.atan2(-p.dz, p.dx)];
+    };
+    const onRoad = ([x, y, z]) => y < 0.5 && ground.onStreet(x, z);
     // the lamps shine, and a glow rides each car
     const lampGlow = sparks(lamps.length, i => lamps[i], { size: 3, color: look.lamp, opacity: 0.8 }); add(lampGlow.object);
-    const carGlow = sparks(cars.length, (i, t) => carAt(cars[i], t), { size: 3.5, color: look.glow, opacity: 0.9 }); add(carGlow.object);
+    const carGlow = sparks(cars.length, (i, t) => carAt(cars[i], t).slice(0, 3), { size: 3.5, color: look.glow, opacity: 0.9 }); add(carGlow.object);
     const drive = t => {
       carGlow.tick(t);
-      cars.forEach((c, i) => { const [x, y, z] = carAt(c, t); carMesh.setMatrixAt(i, m4.makeTranslation(x, y, z)); cabs.setMatrixAt(i, m4.makeTranslation(x, y + 0.17, z)); });
+      cars.forEach((c, i) => { const [x, y, z, a] = carAt(c, t); carMesh.setMatrixAt(i, place(x, y, z, 1, 1, 1, a)); cabs.setMatrixAt(i, place(x, y + 0.15, z, 1, 1, 1, a)); });
       carMesh.instanceMatrix.needsUpdate = cabs.instanceMatrix.needsUpdate = true; if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
     };
     drive(0);
@@ -427,13 +459,13 @@ export const city = {
       stat,
       today: () => (worst && worst[0] ? { text: `Darkest district: ${L.districts[worst[1]].name} · ${plural(worst[0], "stale note")}`, label: "Go there", run: () => goTo(worst[1]) } : null),
       api: { surfaces: () => {
-        const solids = [pads, street, roads, marks, trunks, pines, rounds, gables, spires, awnings, rims, tanks, parkMesh, cabs, ...land.group.children, roofs, crowns, mastMesh, extras, posts, ...parts.map(p => p.mesh)];
+        const solids = [...pads, ...[greens, water].filter(Boolean), monument, street, roads, marks, trunks, pines, rounds, gables, spires, awnings, rims, tanks, parkMesh, cabs, ...land.group.children, roofs, crowns, mastMesh, extras, posts, ...parts.map(p => p.mesh)];
         let inward = 0;
         for (const p of parts) {
           const at = p.geo.getAttribute("position"), n = p.geo.getAttribute("normal");
           for (let v = 0; v < at.count; v += 4) { const t = p.list[Math.floor(v / 16)]; if (((at.getX(v) + at.getX(v + 1)) / 2 - t.x) * n.getX(v) + ((at.getZ(v) + at.getZ(v + 1)) / 2 - t.z) * n.getZ(v) <= 0) inward++; }
         }
-        return { spires: spires.count, awnings: awnings.count, kerbs: kerbs.count, kerbTints: new Set(kerbAt.map(k => kerbColour(k[4]).getHexString())).size, cars: cars.length, carsOffRoad: cars.filter(c => !onRoad(carAt(c, 0))).length, bare: [["pavements", pads], ["market", street], ["roads", roads], ["roofs", roofs], ["crowns", crowns], ["halls", gables]].filter(([, o]) => !o.material.userData.surface).map(([n]) => n), windowSheet: { size: parts[0].mesh.material.map.image.width, blocky: parts[0].mesh.material.map.magFilter === NearestFilter }, land: land.counts, market: L.market ? { red: +street.material.color.r.toFixed(3), blue: +street.material.color.b.toFixed(3) } : null, doors: doors.count, doorsInside: doorAt.filter((at, i) => at[2] - doored[i].z <= doored[i].w / 2).length, parapets: rims.count / 4, tanks: tanks.count, parked: parked.length, trunks: trunks.count, roundTrees: rounds.count, trees: pines.count + rounds.count, treesInside: treeAt.filter(([x, z]) => T.some(t => Math.abs(x - t.x) < t.w / 2 && Math.abs(z - t.z) < t.w / 2)).length, gables: gables.count, flat: solids.filter(o => !o.material.isMeshStandardMaterial).map(o => o.material.type), inward, glow: parts[0].mesh.material.emissiveIntensity, feet: feet.count, roads: roads.count, shadows: stage.renderer.shadowMap.enabled, casting: parts.every(p => p.mesh.castShadow), sun: look.stage.sun };
+        return { spires: spires.count, awnings: awnings.count, kerbs: kerbs.count, kerbTints: new Set(kerbAt.map(k => kerbColour(k[5]).getHexString())).size, cars: cars.length, carsOffRoad: cars.filter(c => !onRoad(carAt(c, 0))).length, bare: [...pads.map(p => ["pavements", p]), ...[["greens", greens], ["water", water]].filter(([, o]) => o), ["market", street], ["roads", roads], ["roofs", roofs], ["crowns", crowns], ["halls", gables]].filter(([, o]) => !o.material.userData.surface).map(([n]) => n), windowSheet: { size: parts[0].mesh.material.map.image.width, blocky: parts[0].mesh.material.map.magFilter === NearestFilter }, land: land.counts, market: L.market ? { red: +street.material.color.r.toFixed(3), blue: +street.material.color.b.toFixed(3) } : null, doors: doors.count, doorsInside: doorAt.filter(([x, , z], i) => { const t = doored[i]; return (x - t.x) * Math.sin(t.a) + (z - t.z) * Math.cos(t.a) <= t.w / 2; }).length, parapets: rims.count / 4, tanks: tanks.count, parked: parked.length, trunks: trunks.count, roundTrees: rounds.count, trees: pines.count + rounds.count, treesInside: treeAt.filter(([x, z]) => ground.built(x, z)).length, treesOnRoad: treeAt.filter(([x, z]) => L.town.roads.some(r => offLine(r.pts, x, z) < r.w / 2)).length, parkedInside: parked.filter(c => ground.built(c.x, c.z)).length, water: L.town.water.length && water ? water.geometry.getAttribute("position").count : 0, monument: monument.count, gables: gables.count, flat: solids.filter(o => !o.material.isMeshStandardMaterial).map(o => o.material.type), inward, glow: parts[0].mesh.material.emissiveIntensity, feet: feet.count, roads: roads.count, shadows: stage.renderer.shadowMap.enabled, casting: parts.every(p => p.mesh.castShadow), sun: look.stage.sun };
       }, night: () => look.night, back: () => stage.camera.position.distanceTo(stage.centre), sky: () => (glow ? { hour, glow, stars: night && darkTheme } : null), layout: () => L, selected: () => selected, district: () => (only == null ? null : L.districts[only].cluster), hold() { held = true; beacons.visible = true; invalidate(); }, towers: () => T.filter(t => t.kind === "tower").length, stalls: () => stalls.length, dark: () => dark.length, halls: () => halls.length, cranes: () => cranes.length, tallest: () => (tallest ? tallest.n.id : null) },
       dispose() { held = true; clearTimeout(timer); for (const o of [feet, ...parts.map(p => p.mesh)]) for (const sheet of [o.material.map, o.material.emissiveMap, o.material.roughnessMap]) if (sheet) sheet.dispose(); },
     };
