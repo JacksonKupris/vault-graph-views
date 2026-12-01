@@ -12,6 +12,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { LEVELS, qualityOf, gpuName, measured } from "./quality.js";
 import { KINDS, light as litUp, contactShade } from "./lit.js";
+import { makeOccluder } from "./occlude.js";
 
 const WIDE = 50, LONG = 9;
 const NEAR = 1.12;   // how much wider than the bulk the whole model may be and still be framed entire   // the camera's angle of view, in degrees
@@ -137,7 +138,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   let dome = null;
   return {
     kinds: KINDS, material: (kind, color) => KINDS[kind](color), contact: contactShade,
-    get quality() { return level; }, renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
+    get quality() { return level; }, behind: makeOccluder(scene, camera), renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
     // where on the canvas (CSS pixels) the point the camera looks at is shown
     aim: () => ({ x: (renderer.domElement.clientWidth || 1) / 2 - shift[0], y: (renderer.domElement.clientHeight || 1) / 2 - shift[1] }),
     // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }

@@ -16,6 +16,7 @@ import { project } from "./pick.js";
 const css = (el, style) => { Object.assign(el.style, style); return el; };
 
 const MOST = 12;   // marks: this many rings at most; the rest are one count that opens the list
+const FAINT = "0.35";   // a ring whose note is behind something solid
 export function makeFrame(el, t) {
   if (getComputedStyle(el).position === "static") el.style.position = "relative";
   const halo = `0 0 3px ${t.bg}, 0 0 3px ${t.bg}, 0 1px 2px ${t.bg}`;
@@ -31,7 +32,7 @@ export function makeFrame(el, t) {
   statEl.className = "vgv-stat";
   const legendEl = make("div", { display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: "11px", color: t.muted, textShadow: halo }, headEl);
   legendEl.className = "vgv-legend";
-  const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
+  const cardEl = make("div", { position: "absolute", left: "10px", right: "10px", margin: "0 auto", maxWidth: "640px", boxSizing: "border-box", bottom: "112px", maxHeight: "55%", overflowY: "auto", display: "none", flexDirection: "column", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: t.bg, border: `1px solid ${t.muted}`, pointerEvents: "auto", userSelect: "text" });
   cardEl.className = "vgv-insights";
   const chipEl = make("div", { display: "none", justifyContent: "center" }, headEl);
   chipEl.className = "vgv-chip";
@@ -105,7 +106,7 @@ export function makeFrame(el, t) {
     card(open) { cardOpen = !!open && !!info; if (cardOpen) listOpen = false; drawCard(); this.controls(lastControls); },
     // text: what a ring means (null takes the legend item away); the rings themselves are placed by rings()
     mark(text) { markText = text || null; markLegend(); },
-    // items [{ id, name, at, r, n, open }]: a ring round a point (two rings when n > 1), kept where the point is now. More than
+    // items [{ id, name, at, r, seen, n, open }] (seen: the points that say whether the note is in view, when `at` alone doesn't: any one in the open will do): a ring round a point (two rings when n > 1), kept where the point is now. More than
     // MOST rings would bury the picture, so the most wrong that are on screen get one and a button counts the others.
     rings(items, stage) {
       const all = [...new Map(items.map(it => [it.id, it])).values()].sort((a, b) => b.n - a.n);
@@ -126,7 +127,7 @@ export function makeFrame(el, t) {
       ringEls.forEach((e, i) => {
         if (!shown[i]) { e.style.display = "none"; return; }
         const { it, p } = shown[i], d = 2 * (Math.max(4, Math.min(24, it.r * p.px)) + 4) + (it.n > 1 ? 8 : 0);
-        css(e, { display: "", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, boxShadow: it.n > 1 ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x + off.x - d / 2)}px, ${Math.round(p.y + off.y - d / 2)}px)` });
+        css(e, { display: "", opacity: (it.seen || [it.at]).every(p => stage.behind(p, it.r)) ? FAINT : "1", width: d + "px", height: d + "px", border: `2px solid ${t.warn}`, boxShadow: it.n > 1 ? `inset 0 0 0 2px transparent, inset 0 0 0 3.5px ${t.warn}` : "none", transform: `translate(${Math.round(p.x + off.x - d / 2)}px, ${Math.round(p.y + off.y - d / 2)}px)` });
       });
     },
     controls(spec = {}) {

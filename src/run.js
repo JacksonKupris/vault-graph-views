@@ -41,7 +41,7 @@ export function runScene(el, def, o) {
   stage.canvas.addEventListener("pointerenter", () => { hovering = true; }); stage.canvas.addEventListener("pointerleave", () => { hovering = false; });
   // a ring on each marked note the scene shows (every scene lists its notes in targets(), kind "note")
   const names = new Map(((o.data && o.data.nodes) || []).map(n => [n.id, n.name]));
-  const ring = () => frame.rings(marks.size ? scene.targets().filter(k => k.key.kind === "note" && marks.has(k.key.id)).map(({ key: { id }, at, r }) => ({ id, at, r, n: marks.get(id), name: names.get(id) || id, open: () => o.onOpen && o.onOpen(id) })) : [], stage);
+  const ring = () => frame.rings(marks.size ? scene.targets().filter(k => k.key.kind === "note" && marks.has(k.key.id)).map(({ key: { id }, at, r, seen }) => ({ id, at, r, seen, n: marks.get(id), name: names.get(id) || id, open: () => o.onOpen && o.onOpen(id) })) : [], stage);
   // framed again when what it holds changes, or the controls take noticeably more or less of the pane (an answer that arrives later)
   let fitted = null;
   const crowded = () => { const r = frame.room(stage); return !fitted || Math.abs(r.top - fitted.top) > 12 || Math.abs(r.bottom - fitted.bottom) > 12; };

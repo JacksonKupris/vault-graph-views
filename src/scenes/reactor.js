@@ -129,7 +129,7 @@ export const reactor = {
     draw();
     return {
       targets: () => [
-        ...L.fuel.map(f => ({ at: [f.at[0], f.h * 0.6, f.at[1]], r: 0.7, key: { kind: "note", id: f.id, tip: `${name(f.id)} · edited ${plural(byId.get(f.id).age || 0, "day")} ago` } })),
+        ...L.fuel.map(f => ({ at: [f.at[0], f.h * 0.6, f.at[1]], seen: [0.15, 0.6, 1].map(u => [f.at[0], f.h * u, f.at[1]]), r: 0.7, key: { kind: "note", id: f.id, tip: `${name(f.id)} · edited ${plural(byId.get(f.id).age || 0, "day")} ago` } })),
         ...L.control.map(c => ({ at: [c.at[0], TOP - ROD * c.depth + ROD + 1.4, c.at[1]], r: 0.6, key: { kind: "note", id: c.id, tip: `${name(c.id)} · stale · ${plural(c.links, "note")} link to it` } })),
         ...L.loops.map((lp, i) => ({ at: round(bearing(i), 13.5, 4), r: 2.4, key: { kind: "loop", id: lp.cluster, tip: `${lp.name} · ${plural(lp.edited, "note")} edited · pick to see only this topic` } }))],
       click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "loop") filter(key.id); },
