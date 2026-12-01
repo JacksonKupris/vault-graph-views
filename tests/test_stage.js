@@ -30,6 +30,17 @@ const entry = `
       ball: [at(-9, 6, 4), at(-9, 3, 7), at(-11, 3, 5)], shadows: stage.renderer.shadowMap.enabled, kinds: Object.keys(stage.kinds) };
     stage.dispose(); el.remove(); return out;
   };
+  // a lit stage watching its own frames, each taking ms by the clock it is given: what it settles on after that many frames
+  window.slow = (ms, frames) => {
+    const el = document.createElement("div"); el.style.cssText = "width:200px;height:150px"; document.body.appendChild(el);
+    let now = 0, odd = false;
+    const stage = makeStage(el, { bg: "#101014" }, { fog: false, quality: "full", watch: true, lit: true, glow: { strength: 0.3, radius: 0.4, threshold: 0.85 }, clock: () => (now += (odd = !odd) ? 0 : ms) });
+    stage.scene.add(new Mesh(new BoxGeometry(4, 4, 4), stage.material("matte", "#b0b0b0")));
+    stage.fit({ dist: 20, yaw: 0.5, pitch: 0.4 }); stage.orbit(0.5, 0.4, 20);
+    for (let i = 0; i < frames; i++) stage.render();
+    const png = stage.snapshot(), out = { level: stage.quality, ratio: stage.renderer.getPixelRatio(), shadows: stage.renderer.shadowMap.enabled, drawn: png.length > 500 };
+    stage.dispose(); el.remove(); return out;
+  };
   window.draw = async (color, glow, quality = "full") => {
     const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
     const stage = makeStage(el, { bg: "#101014" }, { fog: false, glow, quality });
@@ -72,6 +83,10 @@ try {
   const metal = await page.ev('window.lit("full", "metal")'), lamp = await page.ev('window.lit("full", "light")');
   ok(metal.ball.some((v, i) => Math.abs(v - full.ball[i]) > 20), `metal reflects its surroundings, unlike matte (${metal.ball.map(Math.round)} against ${full.ball.map(Math.round)})`);
   ok(Math.max(...lamp.ball) - Math.min(...lamp.ball) < 8, `a light is the same bright on every side (${lamp.ball.map(Math.round)})`);
+  const quick = await page.ev("window.slow(8, 60)"), once = await page.ev("window.slow(50, 25)"), twice = await page.ev("window.slow(50, 45)");
+  ok(quick.level === "full" && quick.shadows, `quick frames keep the full quality (${quick.level})`);
+  ok(once.level === "light" && once.shadows && once.drawn, `slow frames step down once (${once.level})`);
+  ok(twice.level === "plain" && !twice.shadows && twice.ratio === 1 && twice.drawn, `still slow, they step down to plain: no shadows, one pixel a pixel (${twice.level}, ${twice.ratio})`);
   const night = "#14161e", sky = await page.ev(`window.draw("${night}", ${JSON.stringify(GLOW)})`);
   ok(sky.middle.every((v, k) => v < rgb(night)[k]), `${night}: a night colour stays deep, not greyed (drawn ${sky.middle.join(",")})`);
 } catch (e) {

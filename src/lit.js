@@ -28,9 +28,9 @@ function surroundings(renderer) {
   return target;
 }
 
-export function light({ renderer, scene, sun, size }) {
+export function light({ renderer, scene, sun, size, around = 1 }) {
   const env = surroundings(renderer), way = sun.position.clone().normalize();
-  scene.environment = env.texture;
+  scene.environment = env.texture; scene.environmentIntensity = around;   // how strongly the surroundings light: low at night
   if (size) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap;
     sun.castShadow = true; sun.shadow.mapSize.set(size, size); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = 3;
