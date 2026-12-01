@@ -79,6 +79,28 @@ try {
   const g2 = await ev(`${A}.dip()`);
   ok(Math.hypot(g2.x - g1.x, g2.z - g1.z) > 0.5, "and its deepest point moves as the sky does");
   await ev(`${A}.step(-900)`);
+  // stars: the surface turns and a corona faces the viewer; the two stars of a pair light the sides they turn to each other
+  await page.mount("cosmos"); await page.drawn();   // afresh: the sky holds still under a pointer that rests on it
+  const suns = () => ev(`${A}.suns()`);
+  const s1 = await suns();
+  ok(s1.length > 0 && s1.every(s => s.corona > 0.99), "every star has a corona that faces the viewer");
+  // with motion on (the dev page mounts without it), in a view of its own
+  await ev(`(() => { const el = document.createElement("div"); el.style.cssText = "position:fixed;left:0;top:0;width:500px;height:400px"; document.body.appendChild(el);
+    window.__m = VaultGraphViews.mountViews(el, { view: "cosmos", data: window.__DATA, motion: true, onOpen() {}, onAction() {} }); window.__el = el; })()`);
+  const turns = async () => { await ev("new Promise(r => setTimeout(r, 700))"); return ev("window.__m.api.suns()"); };
+  const m1 = await turns(), m2 = await turns();
+  ok(m1.length > 0 && m2.every((s, i) => s.turned - m1[i].turned > 0.02 && s.swirl - m1[i].swirl > 0.005), "its surface and corona move");
+  ok(m2.every(s => s.corona > 0.99), "the corona still facing the viewer");
+  await ev("window.__m.dispose(); window.__el.remove()");
+  ok(s1.every(s => s.lit === null), "a lone star has no lit side");
+  const two = await ev("window.__DATA.nodes.slice(0, 2).map(n => n.id)");
+  await ev(`${V}.update({ bodies: [{ id: "pair", type: "binary", target: ${JSON.stringify(two)} }] })`); await page.drawn();
+  const pair = await suns();
+  ok(pair.length === 2 && pair.every(s => s.lit > 0.99), `each star of a pair is lit on the side facing the other (${pair.map(s => s.lit && s.lit.toFixed(2))})`);
+  await ev(`${A}.step(400)`); await page.drawn();
+  ok((await suns()).every(s => s.lit > 0.99), "and stays so as the two circle");
+  await page.shot("cosmos-pair");
+  await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();

@@ -4,7 +4,7 @@
 //   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
-import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, AdditiveBlending, DoubleSide } from "three";
+import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
 import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
@@ -14,6 +14,7 @@ import { tooFew } from "./few.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
+const SPIN = 0.12, SWIRL = 0.04;   // radians a second: a star's surface, its corona
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
 // the grid: how far a pull dips it, how broad a dip is, the deepest it goes, the gap under the lowest orbit, and its fineness
 const WELL = 240, SOFT = 55, DEEPEST = 480, UNDER = 40, GRID = { lines: 37, points: 72 };
@@ -78,6 +79,7 @@ export function orbitPath(b, points = 128) {
   return out;
 }
 
+const AHEAD = new Vector3(0, 0, 1), spin = new Quaternion();
 const stage3 = p => [p[0] * SCALE, p[1] * SCALE, p[2] * SCALE];
 
 export const cosmos = {
@@ -112,12 +114,41 @@ export const cosmos = {
       s.scale.set(size, size, 1); s.userData.backdrop = true;
       return s;
     };
-    function star(r, c, seed) {
+    // streamers of gas round a star, brightest at its edge, uneven all the way round; turned to face the viewer
+    function corona(r, c, seed) {
+      const geo = new RingGeometry(r * 0.98, r * 2.7, 96, 6), p = geo.getAttribute("position"), col = [], tone = new Color();
+      for (let i = 0; i < p.count; i++) {
+        const d = (Math.hypot(p.getX(i), p.getY(i)) / r - 0.98) / 1.72, a = Math.atan2(p.getY(i), p.getX(i));
+        const ray = 0.5 + 0.3 * Math.sin(7 * a + seed) + 0.2 * Math.sin(17 * a - 2 * seed);
+        tone.set(c).multiplyScalar(0.75 * Math.max(0, 1 - d / (0.35 + 0.65 * ray)) ** 2);
+        col.push(tone.r, tone.g, tone.b);
+      }
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      const mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      mesh.userData.backdrop = true;
+      return mesh;
+    }
+    // the light of a companion on the side of a star that faces it (that side is the shell's +z)
+    function glint(r, c) {
+      const tone = new Color(), geo = new SphereGeometry(r * 1.02, 48, 32), p = geo.getAttribute("position"), col = [];
+      for (let i = 0; i < p.count; i++) {
+        tone.set(c).multiplyScalar(0.9 * Math.max(0, p.getZ(i) / (r * 1.02)) ** 2);
+        col.push(tone.r, tone.g, tone.b);
+      }
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      const mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      mesh.userData.backdrop = true;
+      return mesh;
+    }
+    function star(r, c, seed, companion) {
       const g = new Group();
       // grains of hotter and cooler gas over the surface
       const grain = (x, y, z) => 0.5 + 0.25 * Math.sin(9 * x + seed) * Math.sin(11 * y - seed) + 0.25 * Math.sin(13 * z + 7 * x * y + seed);
-      g.add(new Mesh(painted(r, (x, y, z) => mix(c, HOT, 0.05 + 0.6 * grain(x, y, z))), new MeshBasicMaterial({ vertexColors: true })));
-      g.add(halo(r * 5, c, 0.55), halo(r * 9, c, 0.14));
+      const surface = new Mesh(painted(r, (x, y, z) => mix(c, HOT, 0.05 + 0.6 * grain(x, y, z))), new MeshBasicMaterial({ vertexColors: true }));
+      const crown = corona(r, c, seed), lit = companion ? glint(r, companion) : null;
+      g.add(surface, crown, halo(r * 5, c, 0.4), halo(r * 9, c, 0.12));
+      if (lit) g.add(lit);
+      g.userData.sun = { surface, crown, lit, swirl: 0 };
       g.add(new PointLight(mix(c, "#ffffff", 0.7), 2.6, 22, 0));   // lights the planets circling it
       return g;
     }
@@ -179,7 +210,7 @@ export const cosmos = {
         const mine = !focus || focus === b.id, c = faded(colour(b.type === "star" ? (byId.get(b.target) || {}).cluster : topicOf(b)), mine), r = SIZE[b.type] * SCALE, seed = hash(b.id) % 97;
         const parts = [];
         if (b.type === "star") parts.push({ g: star(r, c, seed), at: () => bodyAt(L, b.id) });
-        else if (b.type === "binary") b.target.forEach((id, i) => parts.push({ g: star(r, faded(colourOf(id), mine), seed + i), at: () => add(bodyAt(L, b.id), pairAt(L, b, i)) }));
+        else if (b.type === "binary") b.target.forEach((id, i) => parts.push({ g: star(r, faded(colourOf(id), mine), seed + i, faded(colourOf(b.target[1 - i]), mine)), at: () => add(bodyAt(L, b.id), pairAt(L, b, i)), toward: () => add(bodyAt(L, b.id), pairAt(L, b, 1 - i)) }));
         else if (b.type === "planet") parts.push({ g: planet(r, c, seed), at: () => bodyAt(L, b.id) });
         else if (b.type === "blackhole") parts.push({ g: hole(r), at: () => bodyAt(L, b.id) });
         else { const g = new Group(); g.add(new Mesh(new TorusGeometry(r, r * 0.12, 8, 48), new MeshBasicMaterial({ color: faded(theme.warn, mine) }))); g.userData.facing = g.children[0]; parts.push({ g, at: () => bodyAt(L, b.id) }); }
@@ -214,11 +245,25 @@ export const cosmos = {
     }
     // everything to where it is now
     function place() {
-      for (const p of moving) p.g.position.set(...stage3(p.at()));
+      for (const p of moving) {
+        p.g.position.set(...stage3(p.at()));
+        if (p.toward) p.g.userData.sun.lit.lookAt(...stage3(p.toward()));
+      }
       L.notes.forEach((n, i) => { noteMesh.getMatrixAt(i, m); m.setPosition(...stage3(noteAt(L, n))); noteMesh.setMatrixAt(i, m); });
       noteMesh.instanceMatrix.needsUpdate = true;
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
+    }
+    // what each star shows now: how far its surface and corona have turned, how squarely the corona faces the viewer, and
+    // for one of a pair how squarely its lit side faces the other (1 = exactly)
+    function suns() {
+      const way = new Vector3(), to = new Vector3(), q = new Quaternion();
+      return moving.filter(p => p.g.userData.sun).map(p => {
+        const { surface, crown, lit, swirl } = p.g.userData.sun;
+        const corona = way.set(0, 0, 1).applyQuaternion(crown.getWorldQuaternion(q)).dot(to.set(0, 0, 1).applyQuaternion(stage.camera.quaternion));
+        const seen = lit ? way.set(0, 0, 1).applyQuaternion(lit.getWorldQuaternion(q)).dot(to.set(...stage3(p.toward())).sub(p.g.position).normalize()) : null;
+        return { turned: surface.rotation.y, swirl, corona, lit: seen };
+      });
     }
     // the deepest point of the grid as drawn: where it is, and how far under the level
     function dip() {
@@ -269,16 +314,22 @@ export const cosmos = {
       frame() {
         for (const p of moving) {
           if (p.g.userData.facing) p.g.userData.facing.quaternion.copy(stage.camera.quaternion);
+          const sun = p.g.userData.sun;
+          if (sun) sun.crown.quaternion.copy(stage.camera.quaternion).multiply(spin.setFromAxisAngle(AHEAD, sun.swirl));
         }
         place();
       },
       stat,
       today: () => (stale[0] ? { text: `${name(stale[0].id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(stale[0].id) } : null),
-      api: { layout: () => L, focus: () => focus, pick, dip, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);
-        for (const p of moving) if (p.g.userData.disc) p.g.userData.disc.rotation.z -= dt * 0.5;
+        for (const { g } of moving) {
+          if (g.userData.disc) g.userData.disc.rotation.z -= dt * 0.5;
+          const sun = g.userData.sun;
+          if (sun) { sun.surface.rotation.y += dt * SPIN; sun.swirl += dt * SWIRL; }
+        }
       },
       dispose() { if (model) scrap(stage.scene, model); },
     };
