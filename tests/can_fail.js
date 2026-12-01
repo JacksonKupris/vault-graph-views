@@ -103,6 +103,8 @@ const BREAKS = [
   { what: "an empty screen is run through the glow and comes out grey", file: "src/stage.js", from: "if (composer && scene.children.some(", to: "if (composer || scene.children.some(", test: "test_states.js" },
   { what: "a hub of the Slime mould is cut off as a stray", file: "src/scenes/slime.js", from: "keep: () => S.hubs.flatMap(", to: "unused: () => S.hubs.flatMap(", test: "test_states.js" },
   { what: "Light cones has no scale of dates", file: "src/scenes/cones.js", from: "periods.forEach((p, i) => labels.push(", to: "[].forEach((p, i) => labels.push(", test: "test_cones.js" },
+  { what: "the tests run one after another again", file: "tests/run.js", from: "length: Math.min(jobs, together.length)", to: "length: 1", test: "test_runner.js" },
+  { what: "a part of the suite drops a test file", file: "tests/run.js", from: "i % shard[1] === shard[0] - 1", to: "i % shard[1] === shard[0]", test: "test_runner.js" },
 ];
 
 const only = process.argv[2];
