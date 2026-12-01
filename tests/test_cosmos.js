@@ -538,6 +538,23 @@ try {
     }
     if (mobile) await tab.close();
   }
+  // a vault of thousands of notes on a phone: no more draw calls than a small one, a bounded picture, and little work a
+  // frame. What the phone's own graphics chip makes of it is not measured here
+  {
+    const tab = await openDev({ mobile: true });
+    await tab.mount("cosmos"); await tab.drawn();
+    const base = await tab.ev("window.__DATA"), copies = Math.ceil(3000 / base.nodes.length);
+    const nodes = Array.from({ length: copies }, (_, c) => base.nodes.map(n => (c ? { ...n, id: `copy ${c}/${n.id}` } : n))).flat();
+    const measure = `(() => { const a = ${A}, times = []; for (let i = 0; i < 30; i++) { const s = performance.now(); a.step(1); times.push(performance.now() - s); } const c = window.__views.cost(); return { drawn: a.layout().notes.length + a.layout().field.length, step: times.sort((x, y) => x - y)[15], calls: c.calls, triangles: c.triangles }; })()`;
+    const small = await tab.ev(measure);
+    await tab.mount("cosmos", undefined, { ...base, nodes }); await tab.drawn();
+    const large = await tab.ev(measure);
+    ok(large.drawn > 2000, `the large sky draws its notes (${large.drawn})`);
+    ok(large.calls <= small.calls + 4, `a large sky takes no more draw calls on a phone (${small.calls}, then ${large.calls})`);
+    ok(large.triangles < 600000, `and stays within its triangles (${large.triangles})`);
+    ok(large.step < 8, `and a frame's work stays small (${large.step.toFixed(1)} ms in the middle of 30)`);
+    await tab.close();
+  }
   await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;

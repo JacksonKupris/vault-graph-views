@@ -202,6 +202,8 @@ const BREAKS = [
   { what: "the cloud's name gives way instead of going", file: "src/scenes/cosmos.js", from: "dy: -36, stack: true,", to: "dy: -36,", test: "test_cosmos.js" },
   { what: "a note's press area leaves room for the body it circles", file: "src/scenes/cosmos.js", from: "r: SIZE.note * SCALE * 1.4", to: "r: SIZE.note * SCALE * 14", test: "test_cosmos.js" },
   { what: "wormholes stay pressable", file: "src/scenes/cosmos.js", from: "...L.worms.map(w => ({ at:", to: "...L.worms.map(w => ({ under: true, r0: 0, at:", test: "test_cosmos.js" },
+  { what: "a large sky stays light on a phone", file: "src/scenes/cosmos.js", from: "new SphereGeometry(SIZE.free * SCALE, 8, 6)", to: "new SphereGeometry(SIZE.free * SCALE, 32, 24)", test: "test_cosmos.js" },
+  { what: "the sky opens at an angle that fills the pane with whole orbits", file: "src/scenes/cosmos.js", from: "pitch: 0.9, fill: 0.99,", to: "pitch: 0.62,", test: "test_pass_rules.js" },
   { what: "a food web made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, w.ids)) out.push", to: "if (false) out.push", test: "test_contract.js" },
   { what: "a subway made from other data is drawn as an empty view", file: "src/contract.js", from: "if (noneOf(data, inp.subway.stations.map(s => s.id))) out.push", to: "if (false) out.push", test: "test_contract.js" },
   { what: "a press leaves the old tooltip standing", file: "src/run.js", from: "scene.click(k); unrest(); invalidate();", to: "scene.click(k); invalidate();", test: "test_states.js" },
