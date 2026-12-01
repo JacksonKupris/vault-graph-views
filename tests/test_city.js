@@ -40,6 +40,16 @@ const crowded = town.districts.filter((d, i) => town.towers.some(t => t.d === i 
 same("every district's name has clear ground behind it, at the front edge", crowded.map(d => d.name), []);
 ok(town.districts.every((d, i) => d.nameAt[2] >= town.pads[i].z + town.pads[i].deep / 2), "and stands in front of the district");
 
+// notes in no topic stand in a tidy market, and the three tallest buildings are landmarks
+const loose = cityLayout({ ...data, nodes: [...nodes, ...Array.from({ length: 33 }, (_, i) => N("s" + i, { cluster: 7, isolated: true }))] }, { now: NOW });
+const stallsOf = loose.towers.filter(t => t.kind === "stall"), street = loose.market;
+same("every note in no topic has a stall", stallsOf.length, 33);
+same("no two stalls touch", stallsOf.flatMap((a, i) => stallsOf.slice(i + 1).filter(b => Math.abs(a.x - b.x) < 1.3 && Math.abs(a.z - b.z) < 1.3).map(b => [a.n.id, b.n.id])), []);
+same("all stand on the market's pavement", stallsOf.filter(t => !street || Math.abs(t.x - street.x) > street.w / 2 - t.w / 2 || Math.abs(t.z - street.z) > street.deep / 2 - t.w / 2).map(t => t.n.id), []);
+ok(!!street && street.w <= loose.bounds.x[1] - loose.bounds.x[0] && street.z + street.deep / 2 <= loose.bounds.z[1], "the market is no wider than the town, and inside it");
+same("with every note in a topic there is no market", cityLayout({ ...data, nodes: nodes.filter(n => n.id !== "none") }, { now: NOW }).market, null);
+same("the three tallest buildings are the landmarks, tallest first", L.landmarks, L.towers.filter(t => t.kind === "tower").sort((a, b) => b.h - a.h || (a.n.id < b.n.id ? -1 : 1)).slice(0, 3).map(t => t.n.id));
+
 const page = await openDev();
 if (!page) { done(); skip(NAME); }
 const { ev } = page, V = "window.__views", A = `${V}.api`;
@@ -68,6 +78,11 @@ try {
   same("and none grows inside a building", day.treesInside, 0);
   same("cars drive on the roads", day.carsOffRoad, 0);
   ok(day.cars > 0, `there are cars (${day.cars})`);
+  const marks = await ev(`${A}.layout().landmarks.map(id => ${A}.layout().towers.find(t => t.n.id === id).n.name)`), seen = await ev("document.body.innerText");
+  same("the landmarks are named over their roofs", marks.filter(n => !seen.includes(n.slice(0, 20))), []);
+  same("each landmark carries a spire", day.spires, marks.length);
+  same("every stall has its awning", day.awnings, await ev(`${A}.stalls()`));
+  same("by day no kerb is lit", day.kerbs, 0);
   same("every town hall has its pitched roof", day.gables, await ev(`${A}.halls()`));
   same("drawing in software, no shadows are cast", day.shadows, false);
   same("City mounts on a PC with a graphics card", await page.mount("city", { quality: "full" }, fresh), null);
@@ -80,6 +95,8 @@ try {
   const dark = await lit();
   ok(dark.glow > day.glow && dark.sun < day.sun, `at night the windows shine harder and the sun is faint (${dark.glow} against ${day.glow}; ${dark.sun} against ${day.sun})`);
   same("and at night the cars stay on the roads", [dark.carsOffRoad, dark.cars], [0, day.cars]);
+  same("each district is edged in light on its four sides", dark.kerbs, await ev(`${A}.layout().pads.length * 4`));
+  ok(dark.kerbTints > 1, `in its own topic's colour (${dark.kerbTints} colours)`);
   await page.shot("city-full-night");
   same("back to the day city", await page.mount("city", undefined, fresh), null);
   await ev(`${A}.hold()`); await page.drawn();
@@ -133,6 +150,13 @@ try {
   const cityDist = await ev(`${A}.back()`);
   ok(Math.abs(cityDist - dist) < dist * 0.15, `the ground is not framed: the camera stands where it does at night (${cityDist.toFixed(0)} · ${dist.toFixed(0)})`);
   await page.shot("city-night");
+
+  // three towers side by side: their names stack, so none of the three is lost behind another
+  const close = { ...all, nodes: Array.from({ length: 40 }, (_, i) => ({ ...all.nodes[0], id: `n${i}`, name: `Landmark number ${i}`, cluster: all.clusters[0].id, moc: false, person: false, ghost: false, isolated: false, inlinks: i < 3 ? 40 : 0 })), clusters: [all.clusters[0]], links: [], wanted: [] };
+  same("a town with its tallest side by side mounts", await page.mount("city", undefined, close), null);
+  await ev(`${A}.hold()`); await page.drawn();
+  const hidden = await ev(`${A}.layout().landmarks.map(id => ${A}.layout().towers.find(t => t.n.id === id).n.name).filter(name => ![...document.querySelectorAll("div,button,span")].some(e => e.textContent === name && e.getClientRects().length))`);
+  same("all three landmark names show", hidden, []);
 
   same("two notes mount", await page.mount("city", undefined, { ...all, nodes: all.nodes.slice(0, 2), links: [] }), null);
   ok((await text(".vgv-controls")).includes("City needs notes in topics, linked to one another."), "with too few notes it says what it needs");
