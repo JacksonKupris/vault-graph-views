@@ -21,6 +21,13 @@ const GAS = ["#8b5cf6", "#2f9e8f", "#b4579a"], GAS_LAYERS = 18;   // the nebula'
 const CLOUD = { r: 105, grow: 12, out: 0.74, bearing: 2.55, lift: 20, gm: 4 };   // its size by notes held, how far out and where it starts, its own weak pull
 const ROCK = "#8b93a1";            // the colour of an unwritten note
 const BELT = { at: 0.9, wide: 0.12, thick: 36, small: 4.5, big: 14, full: 8 };   // the belt's place in the sky's span, its depth, its rocks' sizes (biggest at 1 + full links)
+// a comet's tails: how many notes get them, their length by how often a note is named (full at 1 + full), longer within `near`
+// of what the note circles, the dust tail's share of that length and how far it bends back
+const COMET = { most: 24, short: 45, long: 110, full: 8, near: 120, dust: 0.7, bend: 0.7, steps: 14 };
+const TAIL = [
+  { part: "gas", color: "#7dd3fc", bright: 0.9, wide: t => 2.6 * (1 - 0.7 * t) },
+  { part: "dust", color: "#f3d9a4", bright: 0.55, wide: t => 2.5 + 9 * t },
+];
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
@@ -43,7 +50,7 @@ export function cosmosLayout(data, inputs = {}) {
     const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
     return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
   });
-  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], t: 0 };
+  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], comets: [], t: 0 };
   // the grid's level (under every orbit) and how far out it reaches
   const paths = bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, 48).map(p => add(p, c)); });
   L.floor = Math.min(0, ...paths.map(p => p[1])) - UNDER;
@@ -69,8 +76,22 @@ export function cosmosLayout(data, inputs = {}) {
       p: [0, (((g >>> 7) % 101) / 100 - 0.5) * BELT.thick, 0],
     };
   });
+  // a held note that recent daily notes name is a comet (one falling into the black hole is past that)
+  L.comets = L.notes.filter(n => !n.hold.falling && byId.get(n.id).recent > 0)
+    .map(n => ({ id: n.id, note: n, recent: byId.get(n.id).recent })).sort((p, q) => q.recent - p.recent || (p.id < q.id ? -1 : 1))
+    .slice(0, COMET.most).map(c => ({ ...c, len: COMET.short + (COMET.long - COMET.short) * Math.min(1, (c.recent - 1) / COMET.full) }));
   drift(L);
   return L;
+}
+const unit = v => { const d = Math.hypot(...v) || 1; return v.map(x => x / d); };
+// a comet's two tails where it is now, as points from the note outwards: the gas straight away from what it circles, the
+// shorter dust curving back from the way it travels
+export function tailsOf(L, c) {
+  const n = c.note, from = noteAt(L, n), out = unit(n.p), speed = unit(n.v), along = speed.reduce((s, v, i) => s + v * out[i], 0);
+  const back = unit(speed.map((v, i) => along * out[i] - v));
+  const len = c.len * (0.6 + 0.4 * Math.min(1, COMET.near / (Math.hypot(...n.p) || 1)));
+  const points = at => Array.from({ length: COMET.steps + 1 }, (_, k) => { const t = k / COMET.steps; return from.map((v, i) => v + at(t, i) * len); });
+  return { gas: points((t, i) => out[i] * t), dust: points((t, i) => COMET.dust * (out[i] * t + COMET.bend * back[i] * t * t)) };
 }
 // how far the grid dips at (x, z): the pull of every body there, the nearer and heavier the deeper. pulls [{ gm, p }]
 function dipOf(pulls, x, z) {
@@ -138,7 +159,7 @@ export const cosmos = {
     if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
@@ -310,6 +331,46 @@ export const cosmos = {
       turn.setFromAxisAngle(way.set(...k.axis).normalize(), k.a + L.t * k.rate);
       return mat.compose(at3, turn, size3.set(...k.shape).multiplyScalar(k.size * SCALE));
     }
+    // every tail in one mesh, a soft ribbon: bright down its middle, fading to nothing at its edges and its end
+    const ACROSS = 3, EACH = (COMET.steps + 1) * ACROSS;
+    function ribbons() {
+      const count = L.comets.length * TAIL.length, col = [], index = [], tone = new Color();
+      L.comets.forEach(c => TAIL.forEach(tail => {
+        for (let k = 0; k <= COMET.steps; k++) {
+          const fade = (1 - k / COMET.steps) ** 1.4 * tail.bright * (!focus || focus === c.note.body ? 1 : 0.12);
+          for (let j = 0; j < ACROSS; j++) { tone.set(tail.color).multiplyScalar(j === 1 ? fade : 0); col.push(tone.r, tone.g, tone.b); }
+        }
+      }));
+      for (let r = 0; r < count; r++) for (let k = 0; k < COMET.steps; k++) for (let j = 0; j < ACROSS - 1; j++) {
+        const a = r * EACH + k * ACROSS + j, b = a + ACROSS;
+        index.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new Float32BufferAttribute(new Float32Array(count * EACH * 3), 3));
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      geo.setIndex(index);
+      const mesh = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      mesh.userData.backdrop = true; mesh.frustumCulled = false;
+      return mesh;
+    }
+    // the tails where their notes are now, each ribbon turned flat to the viewer
+    function stream() {
+      const pos = tailMesh.geometry.getAttribute("position"), here = new Vector3(), next = new Vector3(), side = new Vector3(), eye = new Vector3();
+      let v = 0;
+      for (const c of L.comets) {
+        const tails = tailsOf(L, c);
+        for (const tail of TAIL) {
+          const path = tails[tail.part];
+          path.forEach((p, k) => {
+            const a = path[Math.max(0, k - 1)], b = path[Math.min(path.length - 1, k + 1)];
+            here.set(...stage3(p)); next.set(...stage3(b)).sub(eye.set(...stage3(a)));
+            side.crossVectors(next, eye.copy(stage.camera.position).sub(here)).normalize().multiplyScalar(tail.wide(k / COMET.steps) * SCALE);
+            for (let j = -1; j <= 1; j++, v++) pos.setXYZ(v, here.x + j * side.x, here.y + j * side.y, here.z + j * side.z);
+          });
+        }
+      }
+      pos.needsUpdate = true;
+    }
     function draw() {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = [];
@@ -355,6 +416,8 @@ export const cosmos = {
       rockMesh = copies(stone(), new MeshBasicMaterial({ vertexColors: true }), L.belt, (k, i, mat) => { tumble(k, mat); return faded(ROCK, !focus); });
       rockMesh.frustumCulled = false;
       model.add(rockMesh);
+      tailMesh = ribbons();
+      model.add(tailMesh);
       stage.scene.add(model);
       place();
       frame.labels(labels); frame.stat(stat());
@@ -385,6 +448,7 @@ export const cosmos = {
       fieldMesh.instanceMatrix.needsUpdate = true;
       L.belt.forEach((k, i) => rockMesh.setMatrixAt(i, tumble(k, m)));
       rockMesh.instanceMatrix.needsUpdate = true;
+      stream();
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
     }
@@ -456,6 +520,19 @@ export const cosmos = {
       return { count: rockMesh.count, sizes: new Set(each.map(e => e.s.x.toFixed(3))).size, uneven: each.some(e => e.s.x > e.s.y * 1.1),
         moved: one.at.distanceTo(begun.at), turned: one.q.angleTo(begun.q) };
     }
+    // each comet as drawn: how long its tails are, how squarely the gas one points away from what the note circles, how far
+    // the dust one bends, where it starts and how far that is from the note
+    function comets() {
+      const pos = tailMesh.geometry.getAttribute("position"), note = new Vector3();
+      const mid = (ribbon, k) => new Vector3().fromBufferAttribute(pos, ribbon * EACH + k * ACROSS + 1);
+      return L.comets.map((c, i) => {
+        const half = COMET.steps / 2, from = mid(2 * i, 0), gas = mid(2 * i, COMET.steps).sub(from);
+        const start = mid(2 * i + 1, 0), chord = mid(2 * i + 1, COMET.steps).sub(start), bow = mid(2 * i + 1, half).sub(start);
+        noteMesh.getMatrixAt(L.notes.indexOf(c.note), m); note.setFromMatrixPosition(m);
+        return { id: c.id, gas: gas.length(), dust: chord.length(), away: gas.clone().normalize().dot(new Vector3(...c.note.p).normalize()),
+          bend: bow.cross(chord).length() / chord.lengthSq(), at: from.toArray(), off: from.distanceTo(note) };
+      });
+    }
     // the deepest point of the grid as drawn: where it is, and how far under the level
     function dip() {
       const p = grid.geometry.getAttribute("position");
@@ -487,6 +564,10 @@ export const cosmos = {
       const alone = L.field.filter(f => f.neb);
       if (alone.length) insights.push({ text: `${plural(alone.length, "note")} ${alone.length === 1 ? "has" : "have"} no links and ${alone.length === 1 ? "drifts" : "drift"} in the cloud.`, label: "Only these", run: () => pick("cloud") });
       if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
+      if (L.comets.length) {
+        const named = L.notes.filter(n => !n.hold.falling && byId.get(n.id).recent > 0).length, some = named > L.comets.length;
+        insights.push({ text: `${plural(named, "note")} ${named === 1 ? "is" : "are"} named in recent daily notes${some ? `; the ${L.comets.length} named most have tails` : ` and ${named === 1 ? "has" : "have"} tails`}.`, label: "Most named", run: () => onOpen(L.comets[0].id) });
+      }
       if (L.belt.length) insights.push({ text: `${plural(L.belt.length, "note")} ${L.belt.length === 1 ? "is" : "are"} linked to but not written yet.`, label: "Most linked", run: () => onOpen(L.belt.reduce((p, q) => (q.refs > p.refs ? q : p)).id) });
       const has = type => L.bodies.some(b => b.type === type);
       frame.explain({
@@ -500,7 +581,8 @@ export const cosmos = {
           has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
           { color: theme.fg, text: "dot = a note, brighter if edited lately" },
           L.cloud && { color: GAS[0], text: "cloud = notes with no links" },
-          L.belt.length && { color: ROCK, text: "rock = a note linked to but not written, bigger the more link to it" },
+          L.belt.length && { color: ROCK, text: "rock = a note linked to but not written, bigger the more notes link to it" },
+          L.comets.length && { color: TAIL[0].color, text: "tail = a note recent daily notes name, longer the more often" },
           { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
         ].filter(Boolean),
         insights,
@@ -528,7 +610,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);

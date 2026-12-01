@@ -3,7 +3,7 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, wellAt } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, wellAt, tailsOf } from "../src/scenes/cosmos.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -63,6 +63,27 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   step(B, 2000);
   const gone = bearing().map((a, i) => ({ r: flat(B.belt[i]), turn: (a - was[i] + 2 * Math.PI) % (2 * Math.PI) })).sort((p, q) => p.r - q.r);
   ok(gone.every(g => g.turn > 0.01) && gone[0].turn > gone.at(-1).turn, "the inner rocks overtake the outer ones");
+}
+// comets: a held note that recent daily notes name has two tails, gas straight away from what it circles, dust curving back
+{
+  const C = cosmosLayout({ ...data, nodes: [note("map", { moc: true }), note("a", { recent: 2 }), note("b", { recent: 9 }), note("quiet"), note("old", { age: 900, recent: 5 }), note("loose", { recent: 3 })],
+    links: [link("map", "a", "moc"), link("map", "b", "moc"), link("map", "quiet", "moc")] });
+  same("only held notes named lately, none falling into the black hole, the most named first", C.comets.map(c => c.id), ["b", "a"]);
+  ok(C.comets[0].len > C.comets[1].len, "the more often named, the longer its tails");
+  step(C, 200);
+  for (const c of C.comets) {
+    const n = C.notes.find(x => x.id === c.id), T = tailsOf(C, c), from = noteAt(C, n);
+    const out = p => p.map((v, i) => v - from[i]), dot = (p, q) => p.reduce((s, v, i) => s + v * q[i], 0), size = p => Math.sqrt(dot(p, p));
+    const cos = (p, q) => dot(p, q) / size(p) / size(q), end = out(T.gas.at(-1)), mid = out(T.gas[Math.floor(T.gas.length / 2)]);
+    ok(size(out(T.gas[0])) < 1e-6 && size(out(T.dust[0])) < 1e-6, "both tails start at the note");
+    ok(cos(end, n.p) > 0.999 && cos(mid, end) > 0.999, "the gas tail is straight and points away from what it circles");
+    const tip = out(T.dust.at(-1)), along = n.p.map(v => v / size(n.p)), aside = tip.map((v, i) => v - along[i] * dot(tip, along));
+    ok(dot(tip, along) > 0 && size(aside) > size(tip) * 0.2 && dot(aside, n.v) < 0, "the dust tail leans away too, bent back from the way it travels");
+    ok(size(tip) < size(end), "and is the shorter");
+  }
+  const held = Array.from({ length: 40 }, (_, i) => note("n" + String(i).padStart(2, "0"), { recent: i + 1 }));
+  const M = cosmosLayout({ ...data, nodes: [note("map", { moc: true }), ...held], links: held.map(h => link("map", h.id, "moc")) });
+  same("no more than the 24 most named have tails", M.comets.map(c => c.id), held.slice(16).reverse().map(h => h.id));
 }
 same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
@@ -180,6 +201,17 @@ try {
   await ev(`${A}.step(-300)`); await page.drawn();
   ok((await text(".vgv-legend")).includes("rock = a note linked to but not written"), "the key explains the rocks");
   await page.shot("cosmos-belt");
+  ok((await text(".vgv-legend")).includes("bigger the more notes link to it"), "and what their size means");
+  const comets = () => ev(`${A}.comets()`);
+  const c0 = await comets();
+  ok(c0.length > 2 && c0.length <= 24, "comets are drawn: " + c0.length);
+  ok(c0.every(c => c.away > 0.99 && c.gas > c.dust && c.bend > 0.1), `each with a straight gas tail pointing away and a shorter, bent dust tail (${JSON.stringify(c0[0])})`);
+  await ev(`${A}.step(300)`); await page.drawn();
+  const c1 = await comets();
+  ok(c1.some((c, i) => Math.hypot(...c.at.map((v, k) => v - c0[i].at[k])) > 0.05) && c1.every(c => c.away > 0.99 && c.off < 0.01), "the tails go with their notes");
+  await ev(`${A}.step(-300)`); await page.drawn();
+  ok((await text(".vgv-legend")).includes("tail = a note recent daily notes name"), "the key explains the tails");
+  await page.shot("cosmos-comets");
   let rock = null;
   for (const id of await ev(`${A}.layout().belt.map(k => k.id)`)) { rock = await page.find("note", id); if (rock) break; }
   ok(!!rock, "a rock is on screen to press");
