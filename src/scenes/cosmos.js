@@ -4,7 +4,9 @@
 //   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.wanted[] (id, name, refs)
 //                 · data.quality.stale_days
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
+//   inputs.declined [{ from, to }] suggested links the person has declined, kept by the host so they stay gone
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
+//   onAction("add-link", { from, to }) and onAction("decline-link", { from, to }) from a wormhole; the view writes nothing
 import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, IcosahedronGeometry, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
 import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
@@ -28,6 +30,10 @@ const TAIL = [
   { part: "gas", color: "#7dd3fc", bright: 0.9, wide: t => 2.6 * (1 - 0.7 * t) },
   { part: "dust", color: "#f3d9a4", bright: 0.55, wide: t => 2.5 + 9 * t },
 ];
+// wormholes: this many at most, how high one arches for its length, its mouth, its waist for its mouth, the hoops along it,
+// the points round a hoop, its winding threads, and which suggestions come first
+const WORM = { most: 12, rise: 0.16, mouth: 9, waist: 0.22, hoops: 15, round: 16, threads: 4, wind: 1.5, spin: 0.012 };
+const WORMS = { gap: "#f472b6", similar: "#c084fc", shared: "#c084fc" }, KINDS = Object.keys(WORMS);
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
@@ -50,7 +56,7 @@ export function cosmosLayout(data, inputs = {}) {
     const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
     return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
   });
-  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], comets: [], t: 0 };
+  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], comets: [], worms: [], t: 0 };
   // the grid's level (under every orbit) and how far out it reaches
   const paths = bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, 48).map(p => add(p, c)); });
   L.floor = Math.min(0, ...paths.map(p => p[1])) - UNDER;
@@ -80,8 +86,44 @@ export function cosmosLayout(data, inputs = {}) {
   L.comets = L.notes.filter(n => !n.hold.falling && byId.get(n.id).recent > 0)
     .map(n => ({ id: n.id, note: n, recent: byId.get(n.id).recent })).sort((p, q) => q.recent - p.recent || (p.id < q.id ? -1 : 1))
     .slice(0, COMET.most).map(c => ({ ...c, len: COMET.short + (COMET.long - COMET.short) * Math.min(1, (c.recent - 1) / COMET.full) }));
+  L.worms = wormsOf(data, L, inputs.declined);
   drift(L);
   return L;
+}
+const pairOf = (a, b) => (a < b ? a + "\n" + b : b + "\n" + a);
+// where a note is in the sky, as a function of the time: held, drifting free, or the star its map has become
+function placeOf(L) {
+  const at = new Map(L.field.map(f => [f.id, () => f.p]));
+  for (const n of L.notes) at.set(n.id, () => noteAt(L, n));
+  for (const b of L.bodies) {
+    if (b.type === "star") at.set(b.target, () => bodyAt(L, b.id));
+    else if (b.type === "binary") b.target.forEach((id, i) => at.set(id, () => add(bodyAt(L, b.id), pairAt(L, b, i))));
+  }
+  return at;
+}
+// the suggested links between notes in this sky that are neither written nor declined: seen together first, then the strongest
+export function wormsOf(data, L, declined = []) {
+  const at = placeOf(L), taken = new Set((declined || []).map(d => pairOf(d.from, d.to)));
+  for (const l of data.links) if (l.kind === "link" || l.kind === "moc") taken.add(pairOf(l.source, l.target));
+  const offered = data.links.filter(l => KINDS.includes(l.kind) && l.source !== l.target && at.has(l.source) && at.has(l.target))
+    .sort((p, q) => KINDS.indexOf(p.kind) - KINDS.indexOf(q.kind) || (q.w || 0) - (p.w || 0) || (pairOf(p.source, p.target) < pairOf(q.source, q.target) ? -1 : 1));
+  const out = [];
+  for (const l of offered) {
+    const key = pairOf(l.source, l.target);
+    if (out.length === WORM.most || taken.has(key)) continue;
+    taken.add(key);
+    out.push({ id: key, from: l.source, to: l.target, kind: l.kind, why: l.why || "", a: at.get(l.source), b: at.get(l.target) });
+  }
+  return out;
+}
+// the middle of a wormhole where it is now, as points from one note to the other, arched over what lies between
+export function wormPath(L, w, steps = WORM.hoops - 1) {
+  const a = w.a(), b = w.b(), rise = WORM.rise * Math.hypot(...a.map((v, i) => b[i] - v));
+  return Array.from({ length: steps + 1 }, (_, k) => {
+    const t = k / steps, p = a.map((v, i) => v + (b[i] - v) * t);
+    p[1] += 4 * t * (1 - t) * rise;
+    return p;
+  });
 }
 const unit = v => { const d = Math.hypot(...v) || 1; return v.map(x => x / d); };
 // a comet's two tails where it is now, as points from the note outwards: the gas straight away from what it circles, the
@@ -153,13 +195,14 @@ const stage3 = p => [p[0] * SCALE, p[1] * SCALE, p[2] * SCALE];
 export const cosmos = {
   id: "cosmos", name: "Cosmos", hint: "The vault as a sky: stars on maps, planets on searches, a black hole holding the stale notes",
   home: { yaw: 0.5, pitch: 0.62, dist: 80, min: 8, max: 300 }, stage: { light: "camera", fog: false, ambient: 0.45, sun: 0.5, glow: { strength: 0.75, radius: 0.55, threshold: 0.8 } },
-  actions: ["graph"],
+  actions: ["graph", "add-link", "decline-link"],
   build({ stage, frame, data, inputs, onOpen, onAction, theme, invalidate, motion }) {
     let given = inputs || {}, L = cosmosLayout(data, given);
+    let chosen = null, dealt = [];
     if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
-    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
+    let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, wormLines = [], grid = null, labels = [], focus = null, paused = false, over = false;
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
@@ -371,6 +414,40 @@ export const cosmos = {
       }
       pos.needsUpdate = true;
     }
+    // a wormhole: hoops along its middle, wide at the two mouths and pinched at the waist, with threads winding through them
+    const SPOKES = (WORM.hoops * WORM.round + (WORM.hoops - 1) * WORM.threads) * 2;
+    function tunnel(w) {
+      const mine = (!focus || [w.from, w.to].some(id => (L.notes.find(n => n.id === id) || {}).body === focus)) && (!chosen || chosen === w.id);
+      const col = [], tone = new Color();
+      for (let i = 0; i < SPOKES; i++) { tone.set(WORMS[w.kind]).multiplyScalar(mine ? (chosen === w.id ? 1 : 0.16) : 0.04); col.push(tone.r, tone.g, tone.b); }
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new Float32BufferAttribute(new Float32Array(SPOKES * 3), 3));
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      const lines = new LineSegments(geo, new LineBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      lines.userData.backdrop = true; lines.frustumCulled = false;
+      return lines;
+    }
+    // the tunnels from where their notes are now, turning as the sky moves on
+    function bore() {
+      const along = new Vector3(), side = new Vector3(), up = new Vector3(), UP = new Vector3(0, 1, 0);
+      L.worms.forEach((w, i) => {
+        const pos = wormLines[i].geometry.getAttribute("position"), path = wormPath(L, w).map(p => new Vector3(...stage3(p))), last = path.length - 1;
+        const hoops = path.map((c, k) => {
+          along.copy(path[Math.min(last, k + 1)]).sub(path[Math.max(0, k - 1)]).normalize();
+          side.crossVectors(along, UP).normalize(); up.crossVectors(side, along);
+          const r = WORM.mouth * SCALE * (WORM.waist + (1 - WORM.waist) * Math.abs((2 * k) / last - 1) ** 1.6);
+          return Array.from({ length: WORM.round }, (_, j) => {
+            const a = (j / WORM.round) * 2 * Math.PI + L.t * WORM.spin + (k / last) * WORM.wind * Math.PI;
+            return c.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r);
+          });
+        });
+        let v = 0;
+        const put = (p, q) => { pos.setXYZ(v++, p.x, p.y, p.z); pos.setXYZ(v++, q.x, q.y, q.z); };
+        for (const hoop of hoops) hoop.forEach((p, j) => put(p, hoop[(j + 1) % WORM.round]));
+        for (let k = 0; k < last; k++) for (let j = 0; j < WORM.threads; j++) { const s = (j * WORM.round) / WORM.threads; put(hoops[k][s], hoops[k + 1][s]); }
+        pos.needsUpdate = true;
+      });
+    }
     function draw() {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = [];
@@ -418,6 +495,8 @@ export const cosmos = {
       model.add(rockMesh);
       tailMesh = ribbons();
       model.add(tailMesh);
+      wormLines = L.worms.map(tunnel);
+      if (wormLines.length) model.add(...wormLines);
       stage.scene.add(model);
       place();
       frame.labels(labels); frame.stat(stat());
@@ -449,6 +528,7 @@ export const cosmos = {
       L.belt.forEach((k, i) => rockMesh.setMatrixAt(i, tumble(k, m)));
       rockMesh.instanceMatrix.needsUpdate = true;
       stream();
+      bore();
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
     }
@@ -533,6 +613,18 @@ export const cosmos = {
           bend: bow.cross(chord).length() / chord.lengthSq(), at: from.toArray(), off: from.distanceTo(note) };
       });
     }
+    // each wormhole as drawn: how far its mouths are from its two notes, how high it arches over a straight line, and where
+    // its first mouth is
+    function worms() {
+      return L.worms.map((w, i) => {
+        const pos = wormLines[i].geometry.getAttribute("position");
+        const hoop = k => Array.from({ length: WORM.round }, (_, j) => new Vector3().fromBufferAttribute(pos, (k * WORM.round + j) * 2))
+          .reduce((s, p) => s.add(p), new Vector3()).divideScalar(WORM.round);
+        const a = hoop(0), b = hoop(WORM.hoops - 1), mid = hoop((WORM.hoops - 1) / 2);
+        const off = Math.max(a.distanceTo(new Vector3(...stage3(w.a()))), b.distanceTo(new Vector3(...stage3(w.b()))));
+        return { id: w.id, from: w.from, to: w.to, off, rise: mid.y - (a.y + b.y) / 2, at: a.toArray() };
+      });
+    }
     // the deepest point of the grid as drawn: where it is, and how far under the level
     function dip() {
       const p = grid.geometry.getAttribute("position");
@@ -547,12 +639,34 @@ export const cosmos = {
       return b ? { title: title(b), count: heldBy(b.id) } : null;
     }
     function controls() {
-      const b = focus && L.byBody.get(focus), only = focused(), buttons = [];
+      const b = focus && L.byBody.get(focus), only = focused(), buttons = [], w = offer();
+      if (w) {
+        frame.controls({ lines: [`Link ${name(w.from)} to ${name(w.to)}?`, w.why || "Suggested by the analysis"], buttons: [
+          { label: "Add link", title: "Add this link", run: () => settle("add-link") },
+          { label: "Decline", title: "Skip this link", run: () => settle("decline-link") },
+          { label: `Open ${clip(name(w.from), 18)}`, title: `Open ${name(w.from)}`, run: () => onOpen(w.from), wide: true },
+          { label: `Open ${clip(name(w.to), 18)}`, title: `Open ${name(w.to)}`, run: () => onOpen(w.to), wide: true },
+          { label: "Close", title: "Close the suggestion", run: () => choose(null) },
+        ] });
+        return;
+      }
       if (b && b.type === "star") buttons.push({ label: `Open ${clip(name(b.target), 18)}`, title: `Open ${name(b.target)}`, run: () => onOpen(b.target), wide: true });
       if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
       frame.controls({ lines: [only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes"], buttons });
     }
     function pick(id) { focus = id === focus ? null : id; draw(); invalidate(); }
+    const offer = () => L.worms.find(w => w.id === chosen) || null;
+    function choose(id) { chosen = id === chosen ? null : id; if (chosen) frame.card(false); draw(); invalidate(); }
+    // what the host remembers as declined, and what was dealt with here since it last said
+    const rework = () => { L.worms = wormsOf(data, L, [...(given.declined || []), ...dealt]); };
+    // the chosen suggestion goes to the host, its tunnel closes and the next one is offered
+    function settle(action) {
+      const i = L.worms.findIndex(w => w.id === chosen), { from, to } = L.worms[i];
+      dealt.push({ from, to }); rework();
+      chosen = L.worms.length ? L.worms[Math.min(i, L.worms.length - 1)].id : null;
+      draw(); invalidate();
+      onAction(action, { from, to });
+    }
 
     const falling = () => L.notes.filter(n => n.hold.falling);
     // the key and the insights say what is in the sky now, so they are made again whenever the bodies change
@@ -568,6 +682,7 @@ export const cosmos = {
         const named = L.notes.filter(n => !n.hold.falling && byId.get(n.id).recent > 0).length, some = named > L.comets.length;
         insights.push({ text: `${plural(named, "note")} ${named === 1 ? "is" : "are"} named in recent daily notes${some ? `; the ${L.comets.length} named most have tails` : ` and ${named === 1 ? "has" : "have"} tails`}.`, label: "Most named", run: () => onOpen(L.comets[0].id) });
       }
+      if (L.worms.length) insights.push({ text: `${plural(L.worms.length, "suggested link")} ${L.worms.length === 1 ? "is" : "are"} open as ${L.worms.length === 1 ? "a tunnel" : "tunnels"} between notes.`, label: "Show one", run: () => { frame.card(false); chosen = null; choose(L.worms[0].id); } });
       if (L.belt.length) insights.push({ text: `${plural(L.belt.length, "note")} ${L.belt.length === 1 ? "is" : "are"} linked to but not written yet.`, label: "Most linked", run: () => onOpen(L.belt.reduce((p, q) => (q.refs > p.refs ? q : p)).id) });
       const has = type => L.bodies.some(b => b.type === type);
       frame.explain({
@@ -583,6 +698,7 @@ export const cosmos = {
           L.cloud && { color: GAS[0], text: "cloud = notes with no links" },
           L.belt.length && { color: ROCK, text: "rock = a note linked to but not written, bigger the more notes link to it" },
           L.comets.length && { color: TAIL[0].color, text: "tail = a note recent daily notes name, longer the more often" },
+          L.worms.length && { color: WORMS.gap, text: "tunnel = a suggested link, press it to add or decline" },
           { color: NET, text: "grid = gravity, deeper where the pull is stronger" },
         ].filter(Boolean),
         insights,
@@ -592,14 +708,17 @@ export const cosmos = {
     draw();
     return {
       targets: () => [
+        ...L.worms.map(w => ({ at: stage3(wormPath(L, w, 2)[1]), r: WORM.mouth * SCALE, key: { kind: "worm", id: w.id, tip: `Suggested link: ${name(w.from)} and ${name(w.to)}` } })),
         ...moving.length ? L.bodies.flatMap(b => (b.type === "binary" ? [0, 1].map(i => add(bodyAt(L, b.id), pairAt(L, b, i))) : [bodyAt(L, b.id)])
           .map(at => ({ at: stage3(at), r: SIZE[b.type] * SCALE, key: { kind: "body", id: b.id, tip: `${title(b)} · holds ${plural(heldBy(b.id), "note")}` } }))) : [],
         ...L.notes.map(n => ({ at: stage3(noteAt(L, n)), r: SIZE.note * SCALE * 1.4, key: { kind: "note", id: n.id, tip: name(n.id) } })),
         ...L.field.map(f => ({ at: stage3(f.p), r: SIZE.free * SCALE * 1.4, key: { kind: "note", id: f.id, tip: `${name(f.id)} · nothing holds it` } })),
         ...L.belt.map(k => ({ at: stage3(k.p), r: k.size * SCALE * 1.2, key: { kind: "note", id: k.id, tip: `${k.name} · not written yet · ${plural(k.refs, "note")} link${k.refs === 1 ? "s" : ""} to it` } }))],
-      click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); },
+      click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); else if (key.kind === "worm") choose(key.id); },
       hover(key) { over = !!key; },   // the sky holds still under the pointer, so what it rests on can be pressed
-      update(next) { given = { ...given, ...next }; if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (!focused()) focus = null; draw(); } },
+      update(next) { given = { ...given, ...next }; if (next.declined) dealt = [];
+        if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (!focused()) focus = null; }
+        if (next.declined || next.bodies || next.kept) { rework(); if (!offer()) chosen = null; draw(); } },
       frame() {
         for (const p of moving) {
           if (p.g.userData.facing) p.g.userData.facing.quaternion.copy(stage.camera.quaternion);
@@ -610,7 +729,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);

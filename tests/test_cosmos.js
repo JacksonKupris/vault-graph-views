@@ -3,7 +3,7 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, wellAt, tailsOf } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, wellAt, tailsOf, wormPath } from "../src/scenes/cosmos.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -84,6 +84,28 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   const held = Array.from({ length: 40 }, (_, i) => note("n" + String(i).padStart(2, "0"), { recent: i + 1 }));
   const M = cosmosLayout({ ...data, nodes: [note("map", { moc: true }), ...held], links: held.map(h => link("map", h.id, "moc")) });
   same("no more than the 24 most named have tails", M.comets.map(c => c.id), held.slice(16).reverse().map(h => h.id));
+}
+// wormholes: a suggested link between two notes in the sky, written links and declined ones left out
+{
+  const nodes = [note("map", { moc: true }), note("a"), note("b"), note("c"), note("loose")];
+  const links = [link("map", "a", "moc"), link("map", "b", "moc"), link("map", "c", "moc"), link("a", "c"),
+    link("a", "b", "similar"), link("b", "a", "similar"), link("a", "c", "gap"), link("a", "gone", "gap"),
+    { ...link("b", "c", "similar"), w: 3 }, { ...link("loose", "a", "gap"), why: "2x together" }, link("map", "loose", "shared")];
+  const ends = L => L.worms.map(w => [w.from, w.to].sort().join("+"));
+  const W = cosmosLayout({ ...data, nodes, links });
+  same("one per unlinked pair of notes in the sky: seen together first, then the strongest", ends(W), ["a+loose", "b+c", "a+b", "loose+map"]);
+  same("and why it is suggested", W.worms[0].why, "2x together");
+  same("a declined one stays out, whichever way round", ends(cosmosLayout({ ...data, nodes, links }, { declined: [{ from: "b", to: "a" }] })), ["a+loose", "b+c", "loose+map"]);
+  step(W, 150);
+  for (const w of W.worms) {
+    const path = wormPath(W, w), at = id => { const n = W.notes.find(x => x.id === id), f = W.field.find(x => x.id === id); return n ? noteAt(W, n) : f ? f.p : bodyAt(W, W.bodies.find(x => x.target === id).id); };
+    const off = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+    ok(off(path[0], at(w.from)) < 1e-6 && off(path.at(-1), at(w.to)) < 1e-6, "its two mouths are on its two notes, wherever they have got to");
+    const mid = path[Math.floor(path.length / 2)];
+    ok(mid[1] - (path[0][1] + path.at(-1)[1]) / 2 > off(path[0], path.at(-1)) * 0.1, "and it arches up between them");
+  }
+  const many = Array.from({ length: 20 }, (_, i) => note("m" + String(i).padStart(2, "0")));
+  same("no more than 12 are drawn", cosmosLayout({ ...data, nodes: [note("map", { moc: true }), ...many], links: [...many.map(n => link("map", n.id, "moc")), ...many.slice(1).map(n => link("m00", n.id, "gap"))] }).worms.length, 12);
 }
 same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
 ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
@@ -212,6 +234,43 @@ try {
   await ev(`${A}.step(-300)`); await page.drawn();
   ok((await text(".vgv-legend")).includes("tail = a note recent daily notes name"), "the key explains the tails");
   await page.shot("cosmos-comets");
+  // wormholes on screen: pressing a throat offers the link, and the host does the writing
+  const worms = () => ev(`${A}.worms()`), chosen = () => ev(`${A}.chosen()`), words = () => ev("document.body.innerText");
+  const w0 = await worms();
+  ok(w0.length > 2 && w0.length <= 12 && w0.every(w => w.off < 0.01 && w.rise > 0), `wormholes are drawn from note to note, arched (${w0.length}: ${JSON.stringify(w0[0])})`);
+  await ev(`${A}.step(300)`); await page.drawn();
+  const w1 = await worms();
+  ok(w1.every(w => w.off < 0.01) && w1.some((w, i) => Math.hypot(...w.at.map((v, k) => v - w0[i].at[k])) > 0.05), "their mouths go with their notes");
+  await ev(`${A}.step(-300)`); await page.drawn();
+  ok((await text(".vgv-legend")).includes("tunnel = a suggested link"), "the key explains the tunnels");
+  await page.shot("cosmos-wormholes");
+  let hole = null;
+  for (const w of await worms()) { hole = await page.find("worm", w.id); if (hole) break; }
+  ok(!!hole, "a throat is on screen to press");
+  if (hole) {
+    await page.click(hole); await page.drawn();
+    const w = await chosen();
+    ok(w && w.id === hole.id, "pressing it picks that suggestion");
+    const said = await words();
+    ok(said.includes("Link ") && said.includes(w.why) && ["Add link", "Decline", "Close"].every(t => said.includes(t)), "which says what it would link and why, with Add link, Decline and Close");
+    await page.shot("cosmos-wormhole-offer");
+    await ev("window.__actions.length = 0; window.__actionDetail = null; window.__opened = null");
+    await page.press("Skip this link"); await page.drawn();
+    same("Decline tells the host which link", await ev("[window.__actions.slice(), window.__actionDetail]"), [["decline-link"], { from: w.from, to: w.to }]);
+    const next = await chosen();
+    ok(next && next.id !== w.id && !(await worms()).some(x => x.id === w.id), "its tunnel goes and the next suggestion is offered");
+    await ev("window.__actions.length = 0");
+    await page.press("Add this link"); await page.drawn();
+    same("Add link tells the host", await ev("[window.__actions.slice(), window.__actionDetail]"), [["add-link"], { from: next.from, to: next.to }]);
+    ok(!(await worms()).some(x => x.id === next.id), "and its tunnel goes");
+    await page.press("Close the suggestion"); await page.drawn();
+    ok((await chosen()) === null && (await words()).includes("Pick a note to open it"), "Close goes back to the sky");
+    await page.mount("cosmos", { declined: [{ from: w.from, to: w.to }] }); await page.drawn();
+    ok((await worms()).length > 0 && !(await worms()).some(x => x.id === w.id), "a link the host remembers as declined stays gone");
+    await ev("window.__views.update({ declined: [] })"); await page.drawn();
+    ok((await worms()).some(x => x.id === w.id), "and comes back when the host forgets it");
+    await page.mount("cosmos"); await page.drawn();
+  }
   let rock = null;
   for (const id of await ev(`${A}.layout().belt.map(k => k.id)`)) { rock = await page.find("note", id); if (rock) break; }
   ok(!!rock, "a rock is on screen to press");
