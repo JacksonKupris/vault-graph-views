@@ -20,7 +20,7 @@ export function copies(geometry, material, items, each) {
 // takes them), are never clicked and are not measured when the view is framed (userData.backdrop).
 // a soft round dot, drawn once and shared: points are squares without it
 let dot = null;
-function softDot() {
+export function softDot() {
   if (dot || typeof document === "undefined") return dot;
   const c = document.createElement("canvas"); c.width = c.height = 64;
   const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);

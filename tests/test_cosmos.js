@@ -1,0 +1,80 @@
+// Cosmos: the layout and its motion on a hand-built vault (a known answer), then the real dev page in headless Chrome: the sky
+// is drawn, a real click on a held note opens it where it is drawn, a body shows only its notes and the chip clears it, and the
+// orbits move when motion is on.
+//   node tests/test_cosmos.js [--shots dir]
+import { checks, openDev, skip } from "./kit.js";
+import { cosmosLayout, step, bodyAt, noteAt } from "../src/scenes/cosmos.js";
+import { checkInputs } from "../src/contract.js";
+
+const NAME = "cosmos", { ok, same, done } = checks(NAME);
+const note = (id, extra) => ({ id, name: id, cluster: 0, folder: "", tags: [], age: 1, recent: 0, ...extra });
+const link = (source, target, kind = "link") => ({ source, target, kind });
+const data = {
+  nodes: [note("map", { moc: true }), note("a"), note("b"), note("old", { age: 900 }), note("loose"), note("ghost", { ghost: true })],
+  links: [link("map", "a", "moc"), link("a", "b")], clusters: [], quality: { stale_days: 180 },
+};
+const L = cosmosLayout(data);
+same("the vault's first sky: its map's star and a black hole", L.bodies.map(b => b.type).sort(), ["blackhole", "star"]);
+same("held notes and the body that holds each", L.notes.map(n => [n.id, L.bodies.find(b => b.id === n.body).type]), [["a", "star"], ["b", "star"], ["old", "blackhole"]]);
+same("a note nothing holds drifts free; the star's own note and unwritten ones are not listed", L.field.map(n => n.id), ["loose"]);
+const dist = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+const a = L.notes[0], star = L.bodies.find(b => b.type === "star");
+ok(Math.abs(dist(noteAt(L, a), bodyAt(L, star.id)) - 85) < 1e-6, "a note starts on its orbit round where its star is");
+const before = [bodyAt(L, star.id), a.p.slice()];
+step(L, 300);
+ok(dist(bodyAt(L, star.id), before[0]) > 5, "bodies move");
+ok(dist(a.p, before[1]) > 5, "and notes move round them");
+let far = 0;
+for (let i = 0; i < 200; i++) { step(L, 60); far = Math.max(far, dist(noteAt(L, a), bodyAt(L, star.id))); }
+ok(far < 110, "and a note stays with its star: " + far.toFixed(0));
+same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [{ id: "p", type: "planet", target: "loose" }] }).notes.map(n => n.id), ["loose"]);
+same("good inputs", checkInputs("cosmos", data, { bodies: [{ id: "p", type: "planet", target: "x" }], kept: ["a"] }), []);
+ok(checkInputs("cosmos", data, { bodies: "star" }).length === 1 && checkInputs("cosmos", data, { bodies: [{ id: "p", type: "moon" }] }).length === 1 && checkInputs("cosmos", data, { kept: "a" }).length === 1, "bad inputs are named");
+
+const page = await openDev();
+if (!page) { done(); skip(NAME); }
+const { ev } = page, V = "window.__views", A = `${V}.api`;
+const text = sel => ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).innerText || ""`);
+try {
+  same("the Cosmos mounts", await page.mount("cosmos"), null);
+  await page.drawn();
+  const pic = await page.pixels();
+  ok(pic.lit > 20000 && pic.colours > 40, `the sky is drawn (${pic.lit} pixels, ${pic.colours} colour groups)`);
+  ok(/^\d+ bod(y|ies) holds? \d+ notes?( · \d+ drift free)?$/.test(await text(".vgv-stat")), `the stat line: ${await text(".vgv-stat")}`);
+  ok((await text(".vgv-legend")).includes("black hole = stale notes"), "the key explains the black hole");
+  await page.shot("cosmos");
+  const lay = await ev(`(() => { const l = ${A}.layout(); return { notes: l.notes.map(n => [n.id, n.body]), stars: l.bodies.filter(b => b.type === "star").map(b => [b.id, b.target]) }; })()`);
+  let hit = null;
+  for (const [id] of lay.notes) { hit = await page.find("note", id); if (hit) break; }
+  ok(!!hit, "a held note is on screen to press");
+  if (hit) { await page.click(hit); same("a click opens it", await ev("window.__opened"), hit.id); }
+  let body = null;
+  for (const [id] of lay.stars) { body = await page.find("body", id); if (body) break; }
+  ok(!!body, "a star is on screen to press");
+  if (body) {
+    await page.click(body);
+    same("pressing a star shows only its notes", await ev(`${A}.focus()`), body.id);
+    await ev("window.__opened = null");
+    const open = await ev(`(() => { const b = [...document.querySelectorAll(".vgv-controls button")].find(x => x.textContent.startsWith("Open ")); if (!b) return false; b.click(); return true; })()`);
+    ok(open, "and offers to open its map");
+    same("which opens it", await ev("window.__opened"), lay.stars.find(s => s[0] === body.id)[1]);
+    await ev(`document.querySelector(".vgv-chip button").click()`);
+    same("the chip clears it", await ev(`${A}.focus()`), null);
+  }
+  const first = await ev(`${A}.layout().t`);
+  const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
+  await page.drawn();
+  const was = await ev(names);
+  await ev(`${A}.step(900)`); await page.drawn();
+  ok(!!was && (await ev(names)) !== was, "the names travel with their bodies");
+  await ev(`${A}.step(-900)`);
+  await ev(`${A}.step(120)`);
+  same("a step moves the sky on", await ev(`${A}.layout().t`), first + 120);
+  same("an empty vault says what the Cosmos needs", [await page.mount("cosmos", undefined, { ...(await ev("window.__DATA")), nodes: [], links: [], wanted: [], clusters: [] }), await ev(`${A}.empty`)], [null, true]);
+  same("no errors in the page", await page.errors(), []);
+} catch (e) {
+  ok(false, "the test itself failed: " + e.message);
+} finally {
+  await page.close();
+}
+done();

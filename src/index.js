@@ -23,8 +23,9 @@ import { subway } from "./scenes/subway.js";
 import { atom } from "./scenes/atom.js";
 import { station } from "./scenes/station.js";
 import { reactor } from "./scenes/reactor.js";
+import { cosmos } from "./scenes/cosmos.js";
 
-const SCENES = { cas9, genome, cones, loadpaths, modes, slime, clock, foodweb, subway, city, atom, station, reactor };
+const SCENES = { cas9, genome, cones, loadpaths, modes, slime, clock, foodweb, subway, city, atom, station, reactor, cosmos };
 export const VIEWS = Object.values(SCENES).map(s => ({ id: s.id, name: s.name, hint: s.hint, actions: s.actions || [], under: (s.home.minPitch || 0) < 0 }));
 
 // Views merged into another one: a host's saved choice or a link to the old id opens the replacement, with the inputs that

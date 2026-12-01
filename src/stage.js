@@ -169,8 +169,9 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       camera.updateMatrixWorld();   // so a pick or a label placed before the next frame uses this view
     },
     // a sky around the viewer: `haze` at the horizon and below (the fog takes it, so the ground fades into the sky), rising to
-    // `top` overhead; stars, when asked for, are that many points in the upper sky. It travels with the camera.
-    sky({ top, haze, stars = 0, starColor = "#ffffff" }) {
+    // `top` overhead; stars, when asked for, are that many points in the upper sky, or all round for a view in open space.
+    // It travels with the camera.
+    sky({ top, haze, stars = 0, starColor = "#ffffff", allRound = false }) {
       if (dome) { scene.remove(dome); dome.traverse(o => { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } }); }
       const R = 300, geo = new SphereGeometry(R, 24, 16), p = geo.getAttribute("position"), col = [], a = new Color(haze), b = new Color(top), c = new Color();
       for (let i = 0; i < p.count; i++) { const u = Math.max(0, Math.min(1, p.getY(i) / R / 0.5)); c.copy(a).lerp(b, u * u * (3 - 2 * u)); col.push(c.r, c.g, c.b); }
@@ -179,7 +180,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
       dome.renderOrder = -10; dome.frustumCulled = false; dome.userData.backdrop = true;
       if (stars > 0) {
         const pts = [];
-        for (let i = 0; i < stars; i++) { const yaw = ((i * 2654435761) % 6283) / 1000, up = 0.12 + (((i * 40503) % 1000) / 1000) * 0.85, flat = Math.sqrt(1 - up * up); pts.push(Math.cos(yaw) * flat * R * 0.98, up * R * 0.98, Math.sin(yaw) * flat * R * 0.98); }
+        for (let i = 0; i < stars; i++) { const yaw = ((i * 2654435761) % 6283) / 1000, share = ((i * 40503) % 1000) / 1000, up = allRound ? share * 1.94 - 0.97 : 0.12 + share * 0.85, flat = Math.sqrt(1 - up * up); pts.push(Math.cos(yaw) * flat * R * 0.98, up * R * 0.98, Math.sin(yaw) * flat * R * 0.98); }
         const s = new Points(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(pts, 3)), new PointsMaterial({ color: starColor, size: 1.6, sizeAttenuation: false, fog: false, depthTest: false, depthWrite: false, transparent: true, opacity: 0.8 }));
         s.renderOrder = -9; s.frustumCulled = false; s.userData.backdrop = true; dome.add(s);
       }

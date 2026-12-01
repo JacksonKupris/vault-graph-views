@@ -1,0 +1,240 @@
+// Cosmos: the vault as a sky in three dimensions. A star sits on a map note, a planet holds what a search finds, a black hole
+// holds the stale notes; every held note circles its body under gravity, and the notes nothing holds drift round the centre.
+// Who holds whom and where everything starts come from sky.js, the pull from gravity.js.
+//   data.nodes[]  moc, age, recent, cluster, tags, folder · data.links[] (link, moc) · data.quality.stale_days
+//   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
+//   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
+import { Group, Mesh, Line, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, AdditiveBlending, DoubleSide } from "three";
+import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP } from "../sky.js";
+import { advance, onOrbit, tiltOf } from "../gravity.js";
+import { special, activityOf, hash } from "../notes.js";
+import { copies, mix, scrap, softDot } from "../models/parts.js";
+import { plural, clip } from "../text.js";
+import { tooFew } from "./few.js";
+
+export const SCALE = 0.06;   // stage units to a unit of the sky
+export const SIZE = { star: 26, binary: 20, planet: 15, blackhole: 20, repulsor: 14, note: 5, free: 3.5 };
+const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316";
+
+// The sky and where everything is in it. Pure (no GPU), so tests check it.
+//   bodies [{ id, type, target, parent, gm, p, v }] parents before what circles them · notes [{ id, body, hold, gm, p, v }] held,
+//   relative to their body · field [{ id, p }] held by nothing · t frames run
+export function cosmosLayout(data, inputs = {}) {
+  const asked = inputs.bodies || firstSky(data), placed = arrange(data, asked), own = new Map(asked.map(b => [b.id, b]));
+  const bodies = [...placed].map(([id, at]) => ({ ...own.get(id), parent: at.parent, gm: at.gm, p: at.p.slice(), v: at.v.slice() }));
+  const byId = new Map(data.nodes.map(n => [n.id, n])), held = holds(data, bodies, { kept: inputs.kept });
+  const notes = [...held].filter(([id, h]) => own.has(h.body) && byId.has(id)).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([id, hold]) => {
+    const s = noteStart(data, byId.get(id), hold, own.get(hold.body));
+    return { id, body: hold.body, hold, gm: s.gm, p: s.p.slice(), v: s.v.slice() };
+  });
+  const anchors = new Set(bodies.flatMap(b => (b.type === "star" || b.type === "binary" ? [].concat(b.target || []) : [])));
+  const field = data.nodes.filter(n => !special(n) && !held.has(n.id) && !anchors.has(n.id)).map(n => {
+    const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
+    return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
+  });
+  return { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, t: 0 };
+}
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export function bodyAt(L, id) {
+  const b = L.byBody.get(id);
+  return b.parent ? add(bodyAt(L, b.parent), b.p) : b.p.slice();
+}
+// where star i (0 or 1) of a pair is from the pair's middle: the two circle each other, opposite
+export function pairAt(L, b, i) {
+  const angle = L.t * Math.sqrt((2 * gmOf(b)) / BIN_SEP ** 3) + i * Math.PI;
+  return onOrbit({ gm: 1, a: BIN_SEP / 2, angle, tilt: tiltOf([].concat(b.target).join("|")) }).p;
+}
+export function noteAt(L, n) {
+  const centre = bodyAt(L, n.body);
+  return add(n.hold.between === false ? add(centre, pairAt(L, L.byBody.get(n.body), n.hold.anchor)) : centre, n.p);
+}
+export function step(L, frames) {
+  for (const b of L.bodies) advance(b, b.gm, frames);
+  for (const n of L.notes) advance(n, n.gm, frames);
+  L.t += frames;
+}
+// the path a body is on, as points from what it circles: one trip round
+export function orbitPath(b, points = 128) {
+  const r = Math.hypot(...b.p), speed2 = b.v.reduce((s, v) => s + v * v, 0), a = 1 / (2 / r - speed2 / b.gm);
+  if (!(a > 0)) return [];
+  const each = (2 * Math.PI * Math.sqrt(a ** 3 / b.gm)) / points, s = { p: b.p.slice(), v: b.v.slice() }, out = [s.p.slice()];
+  for (let i = 0; i < points; i++) { advance(s, b.gm, each); out.push(s.p.slice()); }
+  return out;
+}
+
+const stage3 = p => [p[0] * SCALE, p[1] * SCALE, p[2] * SCALE];
+
+export const cosmos = {
+  id: "cosmos", name: "Cosmos", hint: "The vault as a sky: stars on maps, planets on searches, a black hole holding the stale notes",
+  home: { yaw: 0.5, pitch: 0.62, dist: 80, min: 8, max: 300 }, stage: { light: "camera", fog: false, ambient: 0.45, sun: 0.5, glow: { strength: 0.75, radius: 0.55, threshold: 0.8 } },
+  actions: ["graph"],
+  build({ stage, frame, data, inputs, onOpen, onAction, theme, invalidate, motion }) {
+    let given = inputs || {}, L = cosmosLayout(data, given);
+    if (!L.bodies.length) return tooFew(frame, onAction, plural(data.nodes.length, "note"), ["The Cosmos needs a map note that lists other notes, or stale notes."]);
+    const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
+    const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
+    let model = null, moving = [], noteMesh = null, labels = [], focus = null, paused = false, over = false;
+    const m = new Matrix4();
+    const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
+    const topicOf = b => {
+      const count = new Map();
+      for (const n of L.notes) if (n.body === b.id) { const c = byId.get(n.id).cluster; count.set(c, (count.get(c) || 0) + 1); }
+      return [...count].sort((p, q) => q[1] - p[1] || p[0] - q[0]).map(x => x[0])[0] || 0;
+    };
+    const heldBy = id => L.notes.filter(n => n.body === id).length;
+    const stat = () => `${plural(L.bodies.length, "body", "bodies")} ${L.bodies.length === 1 ? "holds" : "hold"} ${plural(L.notes.length, "note")}${L.field.length ? ` · ${L.field.length} drift free` : ""}`;
+
+    // a sphere painted by shade(x, y, z) (each -1 to 1), which returns a colour
+    const painted = (r, shade) => {
+      const geo = new SphereGeometry(r, 48, 32), p = geo.getAttribute("position"), col = [], c = new Color();
+      for (let i = 0; i < p.count; i++) { c.set(shade(p.getX(i) / r, p.getY(i) / r, p.getZ(i) / r)); col.push(c.r, c.g, c.b); }
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      return geo;
+    };
+    const halo = (size, c, opacity) => {
+      const s = new Sprite(new SpriteMaterial({ map: softDot(), color: c, transparent: true, opacity, blending: AdditiveBlending, depthWrite: false }));
+      s.scale.set(size, size, 1); s.userData.backdrop = true;
+      return s;
+    };
+    function star(r, c, seed) {
+      const g = new Group();
+      // grains of hotter and cooler gas over the surface
+      const grain = (x, y, z) => 0.5 + 0.25 * Math.sin(9 * x + seed) * Math.sin(11 * y - seed) + 0.25 * Math.sin(13 * z + 7 * x * y + seed);
+      g.add(new Mesh(painted(r, (x, y, z) => mix(c, HOT, 0.05 + 0.6 * grain(x, y, z))), new MeshBasicMaterial({ vertexColors: true })));
+      g.add(halo(r * 5, c, 0.55), halo(r * 9, c, 0.14));
+      g.add(new PointLight(mix(c, "#ffffff", 0.7), 2.6, 22, 0));   // lights the planets circling it
+      return g;
+    }
+    function planet(r, c, seed) {
+      const g = new Group();
+      const band = y => 0.5 + 0.5 * Math.sin(y * (7 + (seed % 5)) + (seed % 7) + 0.6 * Math.sin(y * 17));
+      g.add(new Mesh(painted(r, (x, y, z) => mix(mix(c, "#0b1020", 0.45), mix(c, "#ffffff", 0.3), band(y + 0.04 * Math.sin(6 * x + 5 * z)))), new MeshPhongMaterial({ vertexColors: true, shininess: 8 })));
+      g.add(new Mesh(new SphereGeometry(r * 1.08, 32, 20), new MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false })));
+      g.rotation.z = 0.35;
+      return g;
+    }
+    function hole(r) {
+      const g = new Group();
+      g.add(new Mesh(new SphereGeometry(r, 40, 24), new MeshBasicMaterial({ color: "#000000" })));
+      const geo = new RingGeometry(r * 1.45, r * 3.4, 128, 10), p = geo.getAttribute("position"), col = [], c = new Color();
+      for (let i = 0; i < p.count; i++) {
+        const d = (Math.hypot(p.getX(i), p.getY(i)) / r - 1.45) / 1.95, a = Math.atan2(p.getY(i), p.getX(i));
+        c.set(d < 0.3 ? mix(HOT, FIRE, d / 0.3) : mix(FIRE, "#000000", (d - 0.3) / 0.7)).multiplyScalar(0.5 + 0.2 * Math.sin(3 * a + 14 * d));
+        col.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute("color", new Float32BufferAttribute(col, 3));
+      const disc = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2 + 0.3; g.add(disc);
+      // the ring of light bent round it, always facing the viewer
+      const bent = new Mesh(new TorusGeometry(r * 1.18, r * 0.045, 8, 96), new MeshBasicMaterial({ color: HOT }));
+      g.add(bent); g.userData.facing = bent; g.userData.disc = disc;
+      return g;
+    }
+    const line = (points, c, opacity) => new Line(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points.flatMap(stage3), 3)), new LineBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false }));
+
+    function draw() {
+      if (model) scrap(stage.scene, model);
+      model = new Group(); moving = []; labels = [];
+      const rings = new Set();   // bodies that share a ring share its line
+      const faded = (c, mine) => (mine ? c : mix(c, theme.bg, 0.82));
+      for (const b of L.bodies) {
+        const mine = !focus || focus === b.id, c = faded(colour(b.type === "star" ? (byId.get(b.target) || {}).cluster : topicOf(b)), mine), r = SIZE[b.type] * SCALE, seed = hash(b.id) % 97;
+        const parts = [];
+        if (b.type === "star") parts.push({ g: star(r, c, seed), at: () => bodyAt(L, b.id) });
+        else if (b.type === "binary") b.target.forEach((id, i) => parts.push({ g: star(r, faded(colourOf(id), mine), seed + i), at: () => add(bodyAt(L, b.id), pairAt(L, b, i)) }));
+        else if (b.type === "planet") parts.push({ g: planet(r, c, seed), at: () => bodyAt(L, b.id) });
+        else if (b.type === "blackhole") parts.push({ g: hole(r), at: () => bodyAt(L, b.id) });
+        else { const g = new Group(); g.add(new Mesh(new TorusGeometry(r, r * 0.12, 8, 48), new MeshBasicMaterial({ color: faded(theme.warn, mine) }))); g.userData.facing = g.children[0]; parts.push({ g, at: () => bodyAt(L, b.id) }); }
+        for (const p of parts) { model.add(p.g); moving.push(p); }
+        const ring = `${b.parent}|${b.type === "blackhole" ? b.id : Math.round(Math.hypot(...b.p) / 20)}`;
+        if (!rings.has(ring)) {
+          rings.add(ring);
+          const path = line(orbitPath(b), faded(theme.muted, mine), 0.18);
+          model.add(path);
+          if (b.parent) moving.push({ g: path, at: () => bodyAt(L, b.parent) });
+        }
+        const at = [0, 0, 0], where = () => bodyAt(L, b.id);
+        if (labels.length < LABELS) labels.push({ at, where, text: clip(title(b), 22), dy: -36, run: () => pick(b.id), title: `Only ${title(b)}` });
+      }
+      // one mesh for all the held notes, moved every step; a note edited lately is the brighter
+      noteMesh = copies(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: "#ffffff" }), L.notes, (n, i, mat) => {
+        const s = (SIZE.note + 2 * act(byId.get(n.id))) * SCALE;
+        mat.makeScale(s, s, s).setPosition(...stage3(noteAt(L, n)));
+        return faded(mix(colourOf(n.id), "#ffffff", 0.4 * act(byId.get(n.id))), !focus || focus === n.body);
+      });
+      model.add(noteMesh);
+      model.add(copies(new SphereGeometry(SIZE.free * SCALE, 8, 6), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55 }), L.field, (f, i, mat) => {
+        mat.setPosition(...stage3(f.p));
+        return faded(colourOf(f.id), !focus);
+      }));
+      stage.scene.add(model);
+      place();
+      frame.labels(labels); frame.stat(stat());
+      const b = focus && L.byBody.get(focus);
+      frame.chip(b ? `Only ${clip(title(b), 28)}` : null, () => pick(null));
+      controls();
+    }
+    // everything to where it is now
+    function place() {
+      for (const p of moving) p.g.position.set(...stage3(p.at()));
+      L.notes.forEach((n, i) => { noteMesh.getMatrixAt(i, m); m.setPosition(...stage3(noteAt(L, n))); noteMesh.setMatrixAt(i, m); });
+      noteMesh.instanceMatrix.needsUpdate = true;
+      for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
+    }
+    function controls() {
+      const b = focus && L.byBody.get(focus), buttons = [];
+      if (b && b.type === "star") buttons.push({ label: `Open ${clip(name(b.target), 18)}`, title: `Open ${name(b.target)}`, run: () => onOpen(b.target), wide: true });
+      if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
+      frame.controls({ lines: [b ? `${title(b)}: ${plural(heldBy(b.id), "note")}` : "Pick a note to open it, a body to see only its notes"], buttons });
+    }
+    function pick(id) { focus = id === focus ? null : id; draw(); invalidate(); }
+
+    const stale = L.notes.filter(n => n.hold.falling), biggest = L.bodies.slice().sort((p, q) => heldBy(q.id) - heldBy(p.id))[0];
+    const insights = [];
+    if (stale.length) insights.push({ text: `${plural(stale.length, "stale note")} ${stale.length === 1 ? "is" : "are"} falling into the black hole.`, label: "Open one", run: () => onOpen(stale[0].id) });
+    if (biggest && heldBy(biggest.id)) insights.push({ text: `${title(biggest)} holds the most: ${plural(heldBy(biggest.id), "note")}.`, label: "Only these", run: () => pick(biggest.id) });
+    if (L.field.length) insights.push({ text: `${plural(L.field.length, "note")} drift free: no body holds ${L.field.length === 1 ? "it" : "them"}. Link one from a map to give it an orbit.`, label: "Open one", run: () => onOpen(L.field[0].id) });
+    const has = type => L.bodies.some(b => b.type === type);
+    frame.explain({
+      plain: "Picture a night sky. A star is one of your maps, and the notes it leads to circle it. Stale notes fall into a black hole.",
+      about: "A note circles the body nearest to it by links. A long, swooping orbit is a note edited lately or one long untouched; a round one is in between. An orbit running the other way is a note that links to the star's map with no link back.",
+      legend: [
+        has("star") && { color: theme.palette[0], text: "star = a map, colour = topic" },
+        has("planet") && { color: theme.palette[1], text: "planet = what a search finds" },
+        has("binary") && { color: theme.palette[2], text: "two stars = two notes compared" },
+        has("blackhole") && { color: FIRE, text: "black hole = stale notes" },
+        has("repulsor") && { color: theme.warn, text: "ring = pushes notes away" },
+        { color: theme.fg, text: "dot = a note, brighter if edited lately" },
+      ].filter(Boolean),
+      insights,
+    });
+    stage.sky({ top: "#02030a", haze: "#070b18", stars: 900, starColor: "#aebbe0", allRound: true });
+    draw();
+    return {
+      targets: () => [
+        ...moving.length ? L.bodies.flatMap(b => (b.type === "binary" ? [0, 1].map(i => add(bodyAt(L, b.id), pairAt(L, b, i))) : [bodyAt(L, b.id)])
+          .map(at => ({ at: stage3(at), r: SIZE[b.type] * SCALE, key: { kind: "body", id: b.id, tip: `${title(b)} · holds ${plural(heldBy(b.id), "note")}` } }))) : [],
+        ...L.notes.map(n => ({ at: stage3(noteAt(L, n)), r: SIZE.note * SCALE * 1.4, key: { kind: "note", id: n.id, tip: name(n.id) } })),
+        ...L.field.map(f => ({ at: stage3(f.p), r: SIZE.free * SCALE * 1.4, key: { kind: "note", id: f.id, tip: `${name(f.id)} · nothing holds it` } }))],
+      click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); },
+      hover(key) { over = !!key; },   // the sky holds still under the pointer, so what it rests on can be pressed
+      update(next) { given = { ...given, ...next }; if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (focus && !L.byBody.has(focus)) focus = null; draw(); } },
+      frame() {
+        for (const p of moving) {
+          if (p.g.userData.facing) p.g.userData.facing.quaternion.copy(stage.camera.quaternion);
+        }
+        place();
+      },
+      stat,
+      today: () => (stale[0] ? { text: `${name(stale[0].id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(stale[0].id) } : null),
+      api: { layout: () => L, focus: () => focus, pick, step: frames => { step(L, frames); invalidate(); } },
+      tick(t, dt) {
+        if (paused || over) return;
+        step(L, dt * PACE);
+        for (const p of moving) if (p.g.userData.disc) p.g.userData.disc.rotation.z -= dt * 0.5;
+      },
+      dispose() { if (model) scrap(stage.scene, model); },
+    };
+  },
+};
