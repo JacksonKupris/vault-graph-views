@@ -41,6 +41,14 @@ ok(Math.abs(energy(orbit, GM) / before - 1) < 0.02, "its energy holds: " + (ener
 const a = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), b = structuredClone(a);
 advance(a, GM, 240); for (let i = 0; i < 120; i++) advance(b, GM, 2);
 same("whole-frame steps in one go or in pairs land alike", a.p.map(v => v.toFixed(6)), b.p.map(v => v.toFixed(6)));
+// above and below pull like any other direction
+for (const [p, which] of [[[0, 80, 0], "above"], [[0, -80, 0], "below"], [[60, 50, -30], "above and aside"]]) {
+  const g = pull(p, GM), toward = -g.reduce((s, v, i) => s + v * p[i], 0) / (len(g) * len(p));
+  ok(toward > 0.999999 && Math.sign(g[1]) === -Math.sign(p[1]), `a body ${which} is pulled towards its captor`);
+  const s = { p: p.slice(), v: [0, 0, 0] };
+  advance(s, GM, 20);
+  ok(Math.abs(s.p[1]) < Math.abs(p[1]), `and, let go at rest, falls towards that level (${which})`);
+}
 // back in time: a negative time is taken in pieces too, and retraces the way
 const c = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), d = structuredClone(c);
 advance(d, GM, 400); advance(d, GM, -400);

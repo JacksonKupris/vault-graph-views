@@ -51,6 +51,8 @@ const BREAKS = [
   { what: "a Cosmos pair leaves one trail", file: "src/scenes/cosmos.js", from: 'if (b.type !== "binary") return', to: "return", test: "test_cosmos.js" },
   { what: "the Cosmos trails do not fade", file: "src/scenes/cosmos.js", from: "multiplyScalar((1 - end / last) ** 1.6)", to: "multiplyScalar(1)", test: "test_cosmos.js" },
   { what: "the Cosmos trails stay behind", file: "src/scenes/cosmos.js", from: "      trace();\n", to: "      if (!L.t) trace();\n", test: "test_cosmos.js" },
+  { what: "gravity does not pull from above or below", file: "src/gravity.js", from: "return p.map(v => (v ? v * k : 0));", to: "return p.map((v, i) => (v && i !== 1 ? v * k : 0));", test: "test_gravity.js" },
+  { what: "a Cosmos cloud note's place depends on the order the vault is listed in", file: "src/scenes/cosmos.js", from: 'const h = hash(f.id), g = hash("cloud " + f.id)', to: 'const h = hash(String(alone.indexOf(f))), g = hash("cloud " + alone.indexOf(f))', test: "test_cosmos.js" },
   { what: "the Cosmos grid stays flat", file: "src/scenes/cosmos.js", from: "(L.floor - dipOf(pulls, x, z)) * SCALE", to: "L.floor * SCALE", test: "test_cosmos.js" },
   { what: "a Cosmos note passes into the body that holds it", file: "src/sky.js", from: "Math.min(1, (1 - clear / reach) / LONGEST)", to: "1", test: "test_skyplace.js" },
   { what: "a Cosmos black hole starts on top of a star", file: "src/sky.js", from: "(room(x) > room(best) ? x : best)", to: "best", test: "test_skyplace.js" },

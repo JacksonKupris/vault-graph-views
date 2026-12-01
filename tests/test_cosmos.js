@@ -85,6 +85,24 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   const M = cosmosLayout({ ...data, nodes: [note("map", { moc: true }), ...held], links: held.map(h => link("map", h.id, "moc")) });
   same("no more than the 24 most named have tails", M.comets.map(c => c.id), held.slice(16).reverse().map(h => h.id));
 }
+// the same vault gives the same sky, in whatever order a computer lists its notes and links
+{
+  const nodes = [note("map", { moc: true }), note("one", { moc: true }), note("two", { moc: true }), note("a", { recent: 3 }), note("b"), note("c", { recent: 3 }), note("old", { age: 900 }), note("loose"), note("alone")];
+  const links = [link("map", "a", "moc"), link("map", "b", "moc"), link("one", "c", "moc"), link("two", "b", "moc"), link("a", "c", "gap"), link("b", "c", "similar")];
+  const wanted = [{ id: "wanted:x", name: "x", refs: ["a"] }, { id: "wanted:y", name: "y", refs: ["b", "c"] }];
+  const sky = d => {
+    const S = cosmosLayout({ ...data, ...d });
+    step(S, 500);
+    const by = list => list.slice().sort((p, q) => (p.id < q.id ? -1 : 1));
+    return JSON.stringify({
+      bodies: by(S.bodies).map(b => [b.id, bodyAt(S, b.id)]), notes: by(S.notes).map(n => [n.id, n.body, noteAt(S, n)]), field: by(S.field).map(f => [f.id, f.p]),
+      belt: by(S.belt).map(k => [k.id, k.p]), comets: by(S.comets).map(c => [c.id, c.len]), worms: by(S.worms).map(w => [w.id, wormPath(S, w)]), trails: by(trailsOf(S)).map(t => [t.id, t.points]),
+    }, (k, v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v));
+  };
+  const first = sky({ nodes, links, wanted });
+  for (const [turn, said] of [[l => l.slice().reverse(), "back to front"], [l => [...l.slice(3), ...l.slice(0, 3)], "from another start"]])
+    same("the same sky with everything listed " + said, sky({ nodes: turn(nodes), links: turn(links), wanted: turn(wanted) }), first);
+}
 // trails: where each body has just been
 {
   const nodes = [note("map", { moc: true }), note("a"), note("b"), note("old", { age: 900 }), note("one", { moc: true }), note("two", { moc: true })];
