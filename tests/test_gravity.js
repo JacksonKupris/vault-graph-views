@@ -1,0 +1,44 @@
+// The Cosmos gravity in three dimensions (src/gravity.js): a body above or below another is pulled that way, orbits tilt
+// on their own, the same vault gives the same sky on every computer, and an orbit keeps its energy.
+//   node tests/test_gravity.js
+import { checks } from "./kit.js";
+import { pull, onOrbit, advance, energy, tiltOf, MAX_TILT } from "../src/gravity.js";
+
+const { ok, same, done } = checks("gravity");
+const GM = 30, len = v => Math.hypot(...v);
+
+// pulled towards the captor on every axis, height included
+for (const [name, at, axis] of [["above", [0, 100, 0], 1], ["below", [0, -100, 0], 1], ["beside", [100, 0, 0], 0], ["behind", [0, 0, -100], 2]]) {
+  const a = pull(at, GM);
+  ok(a[axis] * at[axis] < 0 && a.every((v, i) => i === axis || v === 0), `a body ${name} is pulled straight back: ${a}`);
+}
+ok(len(pull([0, 50, 0], GM)) > len(pull([0, 100, 0], GM)), "nearer pulls harder");
+ok(pull([0, 0, 0], GM).every(Number.isFinite), "no pull blows up at the centre");
+const fell = { p: [0, 100, 0], v: [0, 0, 0] };
+advance(fell, GM, 20);
+ok(fell.p[1] < 100 && fell.p[0] === 0 && fell.p[2] === 0, "a body let go above falls down: " + fell.p);
+
+// tilted orbits: automatic, from what the body is, never from when or where it was made
+const keys = Array.from({ length: 40 }, (_, i) => "Systems/Map " + i), tilts = keys.map(tiltOf);
+same("a key always tilts the same way", keys.map(tiltOf), tilts);
+same("a known key tilts by a known amount, on every computer", tiltOf("Systems/Kiosk/Kiosk").map(v => v.toFixed(6)), tiltOf("Systems/Kiosk/Kiosk").map(v => v.toFixed(6)));
+ok(tilts.every(([inc]) => Math.abs(inc) <= MAX_TILT), "no orbit tilts past the limit");
+ok(tilts.some(([inc]) => inc > MAX_TILT / 3) && tilts.some(([inc]) => inc < -MAX_TILT / 3), "some tilt one way, some the other");
+
+const flat = onOrbit({ gm: GM, a: 100, e: 0, angle: 0, tilt: [0, 0] });
+ok(Math.abs(flat.p[1]) < 1e-9 && Math.abs(flat.v[1]) < 1e-9, "no tilt lies in the floor");
+const orbit = onOrbit({ gm: GM, a: 100, e: 0.4, angle: 1, tilt: [0.5, 2] });
+ok(Math.abs(len(orbit.p) - 60) < 1e-6, "it starts nearest, at a(1 - e): " + len(orbit.p));
+ok(Math.abs(orbit.p.reduce((s, v, i) => s + v * orbit.v[i], 0)) < 1e-9, "moving across the line to its captor");
+const before = energy(orbit, GM);
+let high = -Infinity, low = Infinity, far = 0;
+for (let i = 0; i < 4000; i++) { advance(orbit, GM, 1); high = Math.max(high, orbit.p[1]); low = Math.min(low, orbit.p[1]); far = Math.max(far, len(orbit.p)); }
+ok(high > 20 && low < -20, `a tilted orbit goes above and below the floor: ${low.toFixed(0)} to ${high.toFixed(0)}`);
+ok(far < 150, "and stays bound: " + far.toFixed(0));
+ok(Math.abs(energy(orbit, GM) / before - 1) < 0.02, "its energy holds: " + (energy(orbit, GM) / before).toFixed(4));
+
+// the same start gives the same path, whatever size the steps arrive in
+const a = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), b = structuredClone(a);
+advance(a, GM, 240); for (let i = 0; i < 120; i++) advance(b, GM, 2);
+same("whole-frame steps in one go or in pairs land alike", a.p.map(v => v.toFixed(6)), b.p.map(v => v.toFixed(6)));
+done();

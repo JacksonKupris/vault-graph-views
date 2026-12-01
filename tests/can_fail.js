@@ -52,6 +52,8 @@ const BREAKS = [
   { what: "City has no sky", file: "src/scenes/city.js", from: "stage.sky({ top: mix(", to: "(() => {})({ top: mix(", test: "test_city.js" },
   { what: "the camera frames the open ground, not the city", file: "src/terrain.js", from: "mesh.userData.backdrop = true; mesh.frustumCulled = false; group.add(mesh)", to: "mesh.frustumCulled = false; group.add(mesh)", test: "test_surfaces.js" },
   { what: "the sheet keeps ringing under a finger", file: "src/scenes/modes.js", from: "if (playing && !touching) { const now", to: "if (playing) { const now", test: "test_modesview.js" },
+  { what: "the Cosmos gravity forgets height", file: "src/gravity.js", from: "return p.map(v => (v ? v * k : 0));", to: "return p.map((v, i) => (v && i !== 1 ? v * k : 0));", test: "test_gravity.js" },
+  { what: "every Cosmos orbit lies flat", file: "src/gravity.js", from: "return [((h % 2001) / 1000 - 1) * MAX_TILT, ((g % 6283) / 1000)];", to: "return [0, 0];", test: "test_gravity.js" },
   { what: "a tube never grows or thins toward the flow it carried", file: "src/physarum.js", from: "D[e] = Math.max(floor, D[e] + dt * (Math.abs(Q[e]) - D[e]));", to: "D[e] = Math.max(floor, D[e]);", test: "test_physarum.js" },
   { what: "the mould ignores the vault's hub notes and is fed at its most linked notes", file: "src/physarum.js", from: 'fed = maps.length >= 2 ? "hubs" : "top"', to: 'fed = "top"', test: "test_physarum.js" },
   { what: "flow in a tube ignores how long it is", file: "src/physarum.js", from: "(D[e] / L[e]) * (p[i] - p[j])", to: "D[e] * (p[i] - p[j])", test: "test_physarum.js" },
