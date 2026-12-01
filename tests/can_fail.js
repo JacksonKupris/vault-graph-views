@@ -17,6 +17,7 @@ const BREAKS = [
   { what: "a phone looks at a ground layout from the same low angle", file: "src/run.js", from: "[0, 0.2, 0.4].map(", to: "[0].map(", test: "test_fit.js" },
   { what: "names are placed as if the picture were not re-centred", file: "src/pick.js", from: "v.applyMatrix4(cam.projectionMatrix);", to: "v.applyMatrix4(cam.projectionMatrix); v.x = 0;", test: "test_fit.js" },
   { what: "a name that comes up under the pointer takes the press", file: "src/run.js", from: "frame.under(k ? { x: x - b.left, y: y - b.top } : null);", to: "frame.under(null);", test: "test_fit.js" },
+  { what: "a phone shows the colour key open", file: "src/frame.js", from: 'narrow && has && !legendOpen ? "none" : "flex"', to: '"flex"', test: "test_phone.js" },
   { what: "a Cosmos star holds still", file: "src/scenes/cosmos.js", from: "sun.surface.rotation.y += dt * SPIN; ", to: "", test: "test_cosmos.js" },
   { what: "a Cosmos corona turns away from the viewer", file: "src/scenes/cosmos.js", from: "sun.crown.quaternion.copy(stage.camera.quaternion)", to: "sun.crown.quaternion.identity()", test: "test_cosmos.js" },
   { what: "a Cosmos body loses the name its host gave it", file: "src/scenes/cosmos.js", from: "b => (b.name ? b.name : ", to: "b => (", test: "test_cosmos.js" },

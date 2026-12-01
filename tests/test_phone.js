@@ -27,6 +27,16 @@ try {
     // a finger target: a button at least 40 px each way, a label drawn on the canvas at least 24 (the floor)
     const small = await ev(`[...document.querySelectorAll(".vgv-frame button")].filter(b => b.getBoundingClientRect().width > 0).map(b => { const r = b.getBoundingClientRect(), lab = !!b.closest(".vgv-labels") || getComputedStyle(b).position === "absolute" && r.height < 40 && b.parentElement && /labels/i.test(b.parentElement.className || ""); return { t: (b.title || b.textContent).slice(0, 24), w: Math.round(r.width), h: Math.round(r.height), min: lab ? 24 : 40 }; }).filter(x => Math.min(x.w, x.h) < x.min)`);
     same(`${view}: no button is too small to press`, small, []);
+    // the colour key is folded behind a Key button (it would take the top quarter of the screen): the button opens it and a second tap shuts it
+    const key = () => ev(`(() => { const k = document.querySelector(".vgv-key"), l = document.querySelector(".vgv-legend"), shown = e => !!e && getComputedStyle(e).display !== "none"; return { items: l ? l.childElementCount : 0, key: shown(k) ? Math.round(k.getBoundingClientRect().height) : 0, legend: shown(l) }; })()`);
+    const folded = await key();
+    if (folded.items) {
+      ok(folded.key >= 40 && !folded.legend, `${view}: on a phone the colour key is folded behind a Key button (${JSON.stringify(folded)})`);
+      await ev(`document.querySelector(".vgv-key").click()`);
+      ok((await key()).legend, `${view}: the Key button opens the colour key`);
+      await ev(`document.querySelector(".vgv-key").click()`);
+      ok(!(await key()).legend, `${view}: a second tap folds it again`);
+    }
     const stat = await ev(`(() => { const s = document.querySelector(".vgv-stat"); return s && s.innerText; })()`);
     ok(!!stat && stat === await ev(`${V}.stat()`), `${view}: the stat line is shown (${stat})`);
     await page.shot("phone-" + view);
