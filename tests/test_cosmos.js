@@ -555,6 +555,17 @@ try {
     ok(large.step < 8, `and a frame's work stays small (${large.step.toFixed(1)} ms in the middle of 30)`);
     await tab.close();
   }
+  // a host's black hole may filter on something other than staleness, and a host's body may carry a name of its own
+  {
+    const base = await ev("window.__DATA"), held = base.nodes.filter(n => !n.moc && !n.ghost).slice(0, 3).map(n => n.id), map = base.nodes.find(n => n.moc).id;
+    const words = () => ev(`document.querySelector(".vgv-frame").textContent + " | " + window.__views.today()?.text`);
+    const wording = async bodies => { await page.mount("cosmos", { bodies }); await page.drawn(); return [await ev(`[...document.querySelectorAll(".vgv-labels > *")].map(n => n.textContent).join(" / ")`), await words()]; };
+    const [names, said] = await wording([{ id: "s", type: "star", target: map, name: "My own star" }, { id: "h", type: "blackhole", target: "tasks", name: "Open tasks", matches: held }]);
+    ok(names.includes("Open tasks") && names.includes("My own star") && !names.includes("Stale notes"), "a body is called what its host calls it: " + names);
+    ok(said.includes("black hole = notes its filter finds") && said.includes("falling into the black hole") && !/stale notes? (is|are) falling|is stale and falling|black hole = stale/i.test(said), "and nothing calls its notes stale: " + said.slice(0, 600));
+    const [plain, stale] = await wording([{ id: "h", type: "blackhole", target: "stale", matches: held }]);
+    ok(plain.includes("Stale notes") && stale.includes("black hole = stale notes") && stale.includes("is stale and falling"), "a black hole of stale notes still says so: " + plain);
+  }
   await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
