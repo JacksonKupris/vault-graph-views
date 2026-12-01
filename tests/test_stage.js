@@ -11,7 +11,15 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // the real stage with one slanted, unlit square on it
 const entry = `
   import { makeStage } from "./src/stage.js";
-  import { Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, MeshBasicMaterial } from "three";
+  import { Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, MeshBasicMaterial, Matrix4, Vector3 } from "three";
+  import { contactShade } from "./src/lit.js";
+  // where the long side of a footprint's shade points, for a footprint turned a quarter
+  window.turned = () => {
+    const mesh = contactShade([{ x: 3, z: 5, w: 4, d: 1, a: Math.PI / 2 }]), m = new Matrix4();
+    mesh.getMatrixAt(0, m);
+    const side = new Vector3(0.5, 0, 0).applyMatrix4(m).sub(new Vector3().applyMatrix4(m));
+    return [Math.abs(side.x), Math.abs(side.z)];
+  };
   // a lit stage: a pale ground, a block standing on it and a ball of each material; read back as the picture's pixels
   window.lit = async (quality, kind) => {
     const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
@@ -80,6 +88,8 @@ try {
   ok(!plain.shadows && Math.abs(plain.shade - plain.open) < plain.open * 0.1, `plain casts none (${plain.shade.toFixed(0)} against ${plain.open.toFixed(0)})`);
   ok(full.near < full.far * 0.92, `the ground darkens where the block meets it (${full.near.toFixed(0)} beside it, ${full.far.toFixed(0)} away)`);
   ok(["matte", "metal", "glass", "light"].every(k => full.kinds.includes(k)), `the material kit has matte, metal, glass and light (${full.kinds.join(", ")})`);
+  const [alongX, alongZ] = await page.ev("window.turned()");
+  ok(alongZ > 1 && alongX < 0.01, `a turned building's shade turns with it (${alongX.toFixed(2)} across, ${alongZ.toFixed(2)} along)`);
   const metal = await page.ev('window.lit("full", "metal")'), lamp = await page.ev('window.lit("full", "light")');
   ok(metal.ball.some((v, i) => Math.abs(v - full.ball[i]) > 20), `metal reflects its surroundings, unlike matte (${metal.ball.map(Math.round)} against ${full.ball.map(Math.round)})`);
   ok(Math.max(...lamp.ball) - Math.min(...lamp.ball) < 8, `a light is the same bright on every side (${lamp.ball.map(Math.round)})`);
