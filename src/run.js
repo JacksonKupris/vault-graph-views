@@ -56,9 +56,15 @@ export function runScene(el, def, o) {
   const keyAt = (x, y) => { const b = stage.canvas.getBoundingClientRect(); orbit.apply(); return nearest(stage, scene.targets(), x - b.left, y - b.top); };
   // the picture changed under the pointer: what was said about the thing it rested on goes
   const unrest = () => { frame.tip(null); frame.under(null); over = null; };
+  const rayAt = (x, y) => { const b = stage.canvas.getBoundingClientRect(); orbit.apply(); return stage.ray(x - b.left, y - b.top); };
   const orbit = makeOrbit(stage, {
     ...def.home, onChange: invalidate,
     onClick(x, y) { const k = keyAt(x, y); if (k) { scene.click(k); unrest(); invalidate(); } },
+    // a scene whose things can be moved takes the drag: grab(key, ray) answers { move(ray), drop(), cancel() }
+    onGrab(x, y) {
+      const k = scene.grab && keyAt(x, y), held = k && scene.grab(k, rayAt(x, y));
+      return held ? { move(px, py) { held.move(rayAt(px, py)); unrest(); invalidate(); }, drop() { held.drop(); invalidate(); }, cancel() { held.cancel(); invalidate(); } } : null;
+    },
     onHover(x, y) {
       const k = keyAt(x, y), b = stage.canvas.getBoundingClientRect();
       stage.canvas.style.cursor = k ? "pointer" : "";

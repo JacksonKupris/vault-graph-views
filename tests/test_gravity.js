@@ -2,7 +2,7 @@
 // on their own, the same vault gives the same sky on every computer, and an orbit keeps its energy.
 //   node tests/test_gravity.js
 import { checks } from "./kit.js";
-import { pull, onOrbit, advance, energy, tiltOf, MAX_TILT } from "../src/gravity.js";
+import { pull, onOrbit, advance, energy, tiltOf, MAX_TILT, circleAt } from "../src/gravity.js";
 
 const { ok, same, done } = checks("gravity");
 const GM = 30, len = v => Math.hypot(...v);
@@ -48,6 +48,15 @@ for (const [p, which] of [[[0, 80, 0], "above"], [[0, -80, 0], "below"], [[60, 5
   const s = { p: p.slice(), v: [0, 0, 0] };
   advance(s, GM, 20);
   ok(Math.abs(s.p[1]) < Math.abs(p[1]), `and, let go at rest, falls towards that level (${which})`);
+}
+// let go somewhere: a round orbit through that place, keeping as near as it can to the way it went round before
+for (let i = 0; i < 40; i++) {
+  const r = k => ((i * 977 + k * 613) % 401) - 200 || 7, p = [r(1), r(2), r(3)], was = i % 5 ? [r(4), r(5), r(6)] : p.slice();   // every fifth: it went straight out
+  const v = circleAt(p, GM, was), s = { p: p.slice(), v: v.slice() }, dot = (a, b) => a.reduce((t, x, k) => t + x * b[k], 0);
+  const out = len(p), turn = [p[1] * v[2] - p[2] * v[1], p[2] * v[0] - p[0] * v[2], p[0] * v[1] - p[1] * v[0]];
+  let far = 0;
+  for (let k = 0; k < 20; k++) { advance(s, GM, 25); far = Math.max(far, Math.abs(len(s.p) - out) / out); }
+  ok(Math.abs(dot(p, v)) < 1e-6 && far < 0.02 && (i % 5 === 0 || dot(turn, was) >= -1e-6), `a round orbit from ${p} (strays ${far.toFixed(4)})`);
 }
 // back in time: a negative time is taken in pieces too, and retraces the way
 const c = onOrbit({ gm: GM, a: 80, e: 0.2, angle: 2, tilt: tiltOf("x") }), d = structuredClone(c);

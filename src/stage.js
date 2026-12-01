@@ -139,6 +139,13 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   return {
     kinds: KINDS, material: (kind, color) => KINDS[kind](color), contact: contactShade,
     get quality() { return level; }, behind: makeOccluder(scene, camera), renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
+    // the line of sight through a place on the canvas (CSS pixels), in stage units: { from, way }
+    ray(x, y) {
+      const el = renderer.domElement, aim = new Vector3((x / (el.clientWidth || 1)) * 2 - 1, 1 - (y / (el.clientHeight || 1)) * 2, 0.5);
+      camera.updateMatrixWorld();
+      aim.unproject(camera).sub(camera.position).normalize();
+      return { from: camera.position.toArray(), way: aim.toArray() };
+    },
     // where on the canvas (CSS pixels) the point the camera looks at is shown
     aim: () => ({ x: (renderer.domElement.clientWidth || 1) / 2 - shift[0], y: (renderer.domElement.clientHeight || 1) / 2 - shift[1] }),
     // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }

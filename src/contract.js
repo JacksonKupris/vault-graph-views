@@ -100,7 +100,10 @@ export function checkInputs(view, data, inputs) {
   if (view === "cosmos") {
     if (inp.bodies != null && !Array.isArray(inp.bodies)) out.push(`inputs.bodies should be array, is ${typeOf(inp.bodies)}`);
     else if (inp.bodies) {
+      const three = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
       const bad = inp.bodies.filter(b => !b || typeof b.id !== "string" || !BODY_TYPES.includes(b.type)).length;
+      const lost = inp.bodies.filter(b => b && b.orbit && !(three(b.orbit.p) && three(b.orbit.v))).length;
+      if (lost) out.push(`${lost} of inputs.bodies has an orbit that should be { parent: a body's id or null, p: [x, y, z], v: [x, y, z] }`);
       if (bad) out.push(`${bad} of inputs.bodies should be { id: string, type: ${BODY_TYPES.join(" | ")}, target }`);
     }
     if (inp.kept != null && !Array.isArray(inp.kept)) out.push(`inputs.kept should be array, is ${typeOf(inp.kept)}`);

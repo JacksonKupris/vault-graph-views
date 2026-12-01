@@ -3,7 +3,7 @@
 // orbits move when motion is on.
 //   node tests/test_cosmos.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf } from "../src/scenes/cosmos.js";
+import { cosmosLayout, step, bodyAt, noteAt, pairAt, wellAt, tailsOf, wormPath, trailsOf, moveBody } from "../src/scenes/cosmos.js";
 import { checkInputs } from "../src/contract.js";
 
 const NAME = "cosmos", { ok, same, done } = checks(NAME);
@@ -102,6 +102,35 @@ same("a host's own bodies replace the first sky", cosmosLayout(data, { bodies: [
   const first = sky({ nodes, links, wanted });
   for (const [turn, said] of [[l => l.slice().reverse(), "back to front"], [l => [...l.slice(3), ...l.slice(0, 3)], "from another start"]])
     same("the same sky with everything listed " + said, sky({ nodes: turn(nodes), links: turn(links), wanted: turn(wanted) }), first);
+}
+// moving a body: it takes a new orbit from where it is let go, and the host's saved orbit puts it there again
+{
+  const nodes = [note("map", { moc: true }), note("a"), note("b"), note("old", { age: 900 })];
+  const bodies = [{ id: "s", type: "star", target: "map" }, { id: "p", type: "planet", target: "a" }, { id: "h", type: "blackhole" }];
+  const make = list => cosmosLayout({ ...data, nodes }, { bodies: list }), off = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+  const W = make(bodies);
+  step(W, 600);
+  const to = [120, bodyAt(W, "h")[1], -340], before = bodyAt(W, "s");
+  const orbit = moveBody(W, "h", to);
+  ok(off(bodyAt(W, "h"), to) < 1e-6, "a moved body is where it was let go");
+  same("the others stay", bodyAt(W, "s"), before);
+  same("it gives the orbit to save", [orbit.parent, orbit.p.length, orbit.v.length], [null, 3, 3]);
+  const saved = make(bodies.map(b => (b.id === "h" ? { ...b, orbit } : b)));
+  ok(off(bodyAt(saved, "h"), to) < 1e-6, "and a saved orbit starts it there");
+  ok(trailsOf(W).find(t => t.id === "h").span === 0, "it has no trail from before the move");
+  step(W, 100);
+  const t = trailsOf(W).find(x => x.id === "h");
+  ok(t.span > 0 && t.span <= 100 && off(t.points.at(-1), to) < 1, "its trail grows from where it was let go");
+  const star = bodyAt(W, "s"), near = [star[0] + 90, star[1], star[2] + 40];
+  const held = moveBody(W, "p", near);
+  same("a planet let go near a star is captured by it", held.parent, "s");
+  ok(off(bodyAt(W, "p"), near) < 1e-6, "from where it was let go");
+  step(W, 400);
+  ok(Math.abs(off(bodyAt(W, "p"), bodyAt(W, "s")) - off(near, star)) < off(near, star) * 0.05, "and circles it");
+  const free = moveBody(W, "p", [4000, 0, 0]);
+  same("let go far from every star it circles the core", free.parent, null);
+  const on = moveBody(W, "p", bodyAt(W, "s"));
+  ok(off(bodyAt(W, "p"), bodyAt(W, "s")) >= 20 && on.v.every(Number.isFinite), "let go on a star it sits beside it");
 }
 // trails: where each body has just been
 {
@@ -280,6 +309,37 @@ try {
   await ev(`${A}.step(-300)`); await page.drawn();
   ok((await text(".vgv-legend")).includes("arc = where a body has just been"), "the key explains the trails");
   await page.shot("cosmos-trails");
+  // dragging a body moves it; dragging the empty sky still turns the view
+  {
+    await page.mount("cosmos"); await page.drawn();
+    let grip = null;
+    for (const [id] of lay.stars) { grip = await page.find("body", id); if (grip) break; }
+    const where = () => ev(`${A}.layout().byBody.get(${JSON.stringify(grip.id)}).p.slice()`), turn = () => ev("window.__views.turn()");
+    await ev("window.__actions.length = 0; window.__actionDetail = null");
+    const was = await where(), view = await turn(), to = { x: grip.x + 70, y: grip.y + 45 };
+    await page.drag(grip, to);
+    const now = await where();
+    ok(Math.hypot(...now.map((v, i) => v - was[i])) > 5, "dragging a body moves it");
+    same("without turning the view", await turn(), view);
+    same("the dragged body is under the pointer", await ev(`(window.__views.keyAt(${to.x}, ${to.y}) || {}).id`), grip.id);
+    const [said, detail] = await ev("[window.__actions.slice(), window.__actionDetail]");
+    same("the host is told where it went", [said, detail.id, detail.orbit.p.length], [["move-body"], grip.id, 3]);
+    ok((await text(".vgv-controls")).includes("Moved"), "the view says it moved");
+    await ev(`${A}.step(100)`);
+    const stood = await where();
+    await ev(`window.__views.update({ bodies: ${A}.layout().asked })`); await page.drawn();
+    same("the host handing back the saved bodies leaves the sky where it was", await where(), stood);
+    ok(await page.press("Put it back"), "with a way back");
+    const back = await where();
+    ok(Math.hypot(...back.map((v, i) => v - was[i])) < 1e-6, "Undo returns it");
+    same("and the host is told", await ev("[window.__actions.slice(), window.__actionDetail]"), [["move-body", "move-body"], { id: grip.id, orbit: null }]);
+    let empty = (await page.grid()).find(c => !c.key);
+    await page.drag(empty, { x: empty.x + 80, y: empty.y });
+    ok((await turn()).yaw !== view.yaw, "dragging the empty sky turns the view");
+    await page.mount("cosmos"); await page.drawn();
+  }
+  ok(String(await page.mount("cosmos", { bodies: [{ id: "s", type: "star", target: "x", orbit: { p: [1] } }] })).includes("orbit"), "a saved orbit that is not whole is refused");
+  await page.mount("cosmos"); await page.drawn();
   // wormholes on screen: pressing a throat offers the link, and the host does the writing
   const worms = () => ev(`${A}.worms()`), chosen = () => ev(`${A}.chosen()`), words = () => ev("document.body.innerText");
   const w0 = await worms();

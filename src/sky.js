@@ -83,6 +83,7 @@ export const GM_UNIT = 30;      // a 100-unit orbit around a star takes about 19
 const BODY_GM = { star: 1, planet: 0.3, binary: 0.8, blackhole: 3, repulsor: 0 };
 export const gmOf = b => GM_UNIT * (BODY_GM[b.type] || 0) * (b.mass || 1);
 export const GM_CORE = 260;     // the core the bodies go round
+export const holdOf = parent => (parent ? Math.max(gmOf(parent), 12) : GM_CORE);   // the pull on what circles it
 export const RING0 = 360, RING_RATIO = Math.pow((1 + Math.sqrt(5)) / 2, 2 / 3);   // golden-ratio spacing of periods
 export const BIN_SEP = 156;     // how far apart the two stars of a pair sit
 export const BODY_R = { star: 26, binary: 20, planet: 15, blackhole: 20, repulsor: 14 };   // how big each is, in the sky's units
@@ -108,7 +109,10 @@ export function arrange(data, bodies) {
   const { near } = neighbours(data), out = new Map();
   const order = type => bodies.filter(b => [].concat(type).includes(b.type)).sort((a, b) => gmOf(b) - gmOf(a) || byText(String(a.id), String(b.id)));
   const put = (b, parent, a, e, angle, tilt, dir = 1) => {
-    const gm = parent ? Math.max(gmOf(parent), 12) : GM_CORE, o = onOrbit({ gm, a, e, angle, tilt, dir });
+    // a body the person moved starts on the orbit saved with it, as long as what it circled is still in the sky
+    const saved = b.orbit && (!b.orbit.parent || out.has(b.orbit.parent)) ? b.orbit : null;
+    if (saved) parent = saved.parent ? bodies.find(x => x.id === saved.parent) : null;
+    const gm = holdOf(parent), o = saved || onOrbit({ gm, a, e, angle, tilt, dir });
     const from = parent ? out.get(parent.id).at : [0, 0, 0];
     out.set(b.id, { parent: parent ? parent.id : null, gm, p: o.p, v: o.v, at: o.p.map((v, i) => v + from[i]) });
   };

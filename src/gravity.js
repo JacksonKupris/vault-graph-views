@@ -43,4 +43,12 @@ export function advance(s, gm, dt, step = STEP) {
 }
 
 // per unit mass, in the softened potential pull() is the slope of
+// the velocity of a round orbit through p, turning as near as p allows to the way `was` points (the axis it turned about)
+export function circleAt(p, gm, was) {
+  const square = p[0] ** 2 + p[1] ** 2 + p[2] ** 2, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const across = v => { const k = (v[0] * p[0] + v[1] * p[1] + v[2] * p[2]) / square; return v.map((x, i) => x - k * p[i]); };
+  const axis = [was, [0, 1, 0], [1, 0, 0]].map(across).find(v => Math.hypot(...v) > 1e-6);
+  const way = cross(axis, p), speed = Math.sqrt((gm * square) / Math.pow(square + SOFT2, 1.5)), k = speed / Math.hypot(...way);
+  return way.map(v => v * k);
+}
 export const energy = (s, gm) => (s.v[0] ** 2 + s.v[1] ** 2 + s.v[2] ** 2) / 2 - gm / Math.sqrt(s.p[0] ** 2 + s.p[1] ** 2 + s.p[2] ** 2 + SOFT2);

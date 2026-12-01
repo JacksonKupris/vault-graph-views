@@ -6,10 +6,12 @@
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   inputs.declined [{ from, to }] suggested links the person has declined, kept by the host so they stay gone
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
+//   onAction("move-body", { id, orbit }) when a body was dragged to a new orbit (null: the move was undone); saved as that
+//   body's `orbit` in inputs.bodies, it starts there again
 //   onAction("add-link", { from, to }) and onAction("decline-link", { from, to }) from a wormhole; the view writes nothing
 import { Group, Mesh, Line, LineSegments, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, IcosahedronGeometry, Color, Matrix4, Vector3, Quaternion, AdditiveBlending, DoubleSide } from "three";
-import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE } from "../sky.js";
-import { advance, onOrbit, tiltOf } from "../gravity.js";
+import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R, GM_CORE, holdOf } from "../sky.js";
+import { advance, onOrbit, tiltOf, circleAt } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
 import { plural, clip } from "../text.js";
@@ -38,6 +40,7 @@ const WORMS = { gap: "#f472b6", similar: "#c084fc", shared: "#c084fc" }, KINDS =
 // worked out in
 const WAKE = "#fde68a";
 const TRAIL = { frames: 900, turn: 0.5, points: 32, step: 6 };
+const CAPTURE = 360;   // a planet let go this near a star circles it
 const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
 const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
@@ -60,7 +63,7 @@ export function cosmosLayout(data, inputs = {}) {
     const h = hash(n.id), g = hash("field " + n.id), r = RING0 * (0.12 + 0.46 * Math.sqrt((h % 1009) / 1009)), a = (g % 6283) / 1000;
     return { id: n.id, p: [Math.cos(a) * r, (((h >>> 10) % 101) - 50) * 0.6 * (1 - r / RING0), Math.sin(a) * r] };
   });
-  const L = { bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], comets: [], worms: [], t: 0 };
+  const L = { asked, bodies, byBody: new Map(bodies.map(b => [b.id, b])), notes, field, cloud: null, belt: [], comets: [], worms: [], t: 0 };
   // the grid's level (under every orbit) and how far out it reaches
   const paths = bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, 48).map(p => add(p, c)); });
   L.floor = Math.min(0, ...paths.map(p => p[1])) - UNDER;
@@ -149,8 +152,9 @@ function periodOf(b) {
 export function trailsOf(L) {
   return L.bodies.flatMap(b => {
     const chain = [];
-    for (let at = b; at; at = at.parent && L.byBody.get(at.parent)) chain.push({ gm: at.gm, p: at.p.slice(), v: at.v.slice() });
-    const span = Math.min(TRAIL.frames, TRAIL.turn * periodOf(b)), each = span / (TRAIL.points - 1);
+    for (let at = b; at; at = at.parent && L.byBody.get(at.parent)) chain.push({ gm: at.gm, p: at.p.slice(), v: at.v.slice(), since: at.since });
+    // no further back than the last time it, or what it circles, was moved
+    const span = Math.min(TRAIL.frames, TRAIL.turn * periodOf(b), L.t - Math.max(...chain.map(c => c.since ?? -Infinity))), each = span / (TRAIL.points - 1);
     const middles = Array.from({ length: TRAIL.points }, (_, k) => {
       if (k) for (const s of chain) advance(s, s.gm, -each, TRAIL.step);
       return chain.reduce((sum, s) => add(sum, s.p), [0, 0, 0]);
@@ -204,6 +208,21 @@ export function step(L, frames) {
   L.t += frames;
   drift(L);
 }
+// a body let go at a place in the sky: it takes a round orbit from there, about the nearest star when it is a planet let
+// go near one, otherwise about the core. Returns the orbit to save
+export function moveBody(L, id, at) {
+  const b = L.byBody.get(id), far = s => Math.hypot(...bodyAt(L, s.id).map((v, i) => v - at[i]));
+  const star = b.type === "planet" ? L.bodies.filter(s => (s.type === "star" || s.type === "binary") && far(s) < CAPTURE).sort((p, q) => far(p) - far(q))[0] : null;
+  let p = star ? at.map((v, i) => v - bodyAt(L, star.id)[i]) : at.slice();
+  // let go on top of what it will circle, it sits beside it
+  const gap = Math.max(20, star ? SIZE[star.type] + SIZE[b.type] : 0), out = Math.hypot(...p);
+  if (out < gap) p = (out > 1e-6 ? p.map(v => v / out) : [1, 0, 0]).map(v => v * gap);
+  const turned = [b.p[1] * b.v[2] - b.p[2] * b.v[1], b.p[2] * b.v[0] - b.p[0] * b.v[2], b.p[0] * b.v[1] - b.p[1] * b.v[0]];
+  Object.assign(b, { parent: star ? star.id : null, gm: holdOf(star), since: L.t });
+  Object.assign(b, { p, v: circleAt(p, b.gm, turned) });
+  drift(L);
+  return { parent: b.parent, p: b.p.slice(), v: b.v.slice() };
+}
 // the path a body is on, as points from what it circles: one trip round
 export function orbitPath(b, points = 128) {
   const r = Math.hypot(...b.p), speed2 = b.v.reduce((s, v) => s + v * v, 0), a = 1 / (2 / r - speed2 / b.gm);
@@ -219,7 +238,7 @@ const stage3 = p => [p[0] * SCALE, p[1] * SCALE, p[2] * SCALE];
 export const cosmos = {
   id: "cosmos", name: "Cosmos", hint: "The vault as a sky: stars on maps, planets on searches, a black hole holding the stale notes",
   home: { yaw: 0.5, pitch: 0.62, dist: 80, min: 8, max: 300 }, stage: { light: "camera", fog: false, ambient: 0.45, sun: 0.5, glow: { strength: 0.75, radius: 0.55, threshold: 0.8 } },
-  actions: ["graph", "add-link", "decline-link"],
+  actions: ["graph", "add-link", "decline-link", "move-body"],
   build({ stage, frame, data, inputs, onOpen, onAction, theme, invalidate, motion }) {
     let given = inputs || {}, L = cosmosLayout(data, given);
     let chosen = null, dealt = [];
@@ -227,6 +246,7 @@ export const cosmos = {
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
     let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
+    let held = null, moved = null;   // the body being dragged · the last move, which can be undone
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
@@ -711,11 +731,54 @@ export const cosmos = {
       }
       if (b && b.type === "star") buttons.push({ label: `Open ${clip(name(b.target), 18)}`, title: `Open ${name(b.target)}`, run: () => onOpen(b.target), wide: true });
       if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
-      frame.controls({ lines: [only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes"], buttons });
+      if (moved) buttons.unshift({ label: "Undo", title: "Put it back", run: undo });
+      const about = only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes, or drag a body to move it";
+      frame.controls({ lines: [moved ? `Moved ${title(L.byBody.get(moved.id))}` : about], buttons });
     }
-    function pick(id) { focus = id === focus ? null : id; draw(); invalidate(); }
+    function pick(id) { focus = id === focus ? null : id; moved = null; draw(); invalidate(); }
+    // where a line of sight meets the level a body is at, in sky units (null: it runs along it, or away)
+    function meets(ray, level) {
+      const far = (level * SCALE - ray.from[1]) / ray.way[1];
+      return Math.abs(ray.way[1]) > 0.02 && far > 0 ? ray.from.map((v, i) => (v + ray.way[i] * far) / SCALE) : null;
+    }
+    const stateOf = b => ({ parent: b.parent, gm: b.gm, p: b.p.slice(), v: b.v.slice(), since: b.since });
+    // the orbit saved with a body, here and for the host
+    function keep(id, orbit) {
+      L.asked = given.bodies = L.asked.map(b => (b.id !== id ? b : orbit ? { ...b, orbit } : (({ orbit: gone, ...rest }) => rest)(b)));
+      draw(); invalidate();
+      onAction("move-body", { id, orbit });
+    }
+    function undo() {
+      const { id, before, saved } = moved;
+      Object.assign(L.byBody.get(id), before); moved = null; drift(L);
+      keep(id, saved);
+    }
+    // a body is dragged across its own level, held where it was taken hold of
+    function grab(key, ray) {
+      if (key.kind !== "body") return null;
+      const b = L.byBody.get(key.id), at = bodyAt(L, b.id), from = meets(ray, at[1]);
+      if (!from) return null;
+      const off = at.map((v, i) => v - from[i]), before = stateOf(b);
+      let orbit = null;
+      return {
+        move(next) {
+          const to = meets(next, at[1]);
+          if (!to) return;
+          Object.assign(b, before); held = b.id;
+          orbit = moveBody(L, b.id, to.map((v, i) => (i === 1 ? at[1] : v + off[i])));
+        },
+        drop() {
+          held = null;
+          if (!orbit) return;
+          moved = { id: b.id, before, saved: L.asked.find(x => x.id === b.id).orbit || null };
+          chosen = null;
+          keep(b.id, orbit);
+        },
+        cancel() { if (held) { Object.assign(b, before); drift(L); } held = null; },
+      };
+    }
     const offer = () => L.worms.find(w => w.id === chosen) || null;
-    function choose(id) { chosen = id === chosen ? null : id; if (chosen) frame.card(false); draw(); invalidate(); }
+    function choose(id) { moved = null; chosen = id === chosen ? null : id; if (chosen) frame.card(false); draw(); invalidate(); }
     // what the host remembers as declined, and what was dealt with here since it last said
     const rework = () => { L.worms = wormsOf(data, L, [...(given.declined || []), ...dealt]); };
     // the chosen suggestion goes to the host, its tunnel closes and the next one is offered
@@ -776,9 +839,13 @@ export const cosmos = {
         ...L.belt.map(k => ({ at: stage3(k.p), r: k.size * SCALE * 1.2, key: { kind: "note", id: k.id, tip: `${k.name} · not written yet · ${plural(k.refs, "note")} link${k.refs === 1 ? "s" : ""} to it` } }))],
       click(key) { if (key.kind === "note") onOpen(key.id); else if (key.kind === "body") pick(key.id); else if (key.kind === "worm") choose(key.id); },
       hover(key) { over = !!key; },   // the sky holds still under the pointer, so what it rests on can be pressed
-      update(next) { given = { ...given, ...next }; if (next.declined) dealt = [];
-        if (next.bodies || next.kept) { L = cosmosLayout(data, given); if (!focused()) focus = null; }
-        if (next.declined || next.bodies || next.kept) { rework(); if (!offer()) chosen = null; draw(); } },
+      grab,
+      update(next) {
+        // the host handing back the bodies it was just told of changes nothing: the sky is not started over
+        const fresh = next.bodies && JSON.stringify(next.bodies) !== JSON.stringify(given.bodies), again = fresh || next.kept;
+        given = { ...given, ...next }; if (next.declined) dealt = [];
+        if (again) { L = cosmosLayout(data, given); moved = null; if (!focused()) focus = null; }
+        if (next.declined || again) { rework(); if (!offer()) chosen = null; draw(); } },
       frame() {
         for (const p of moving) {
           if (p.g.userData.facing) p.g.userData.facing.quaternion.copy(stage.camera.quaternion);
@@ -791,7 +858,7 @@ export const cosmos = {
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
       api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
-        if (paused || over) return;
+        if (paused || over || held) return;
         step(L, dt * PACE);
         for (const { g } of moving) {
           if (g.userData.disc) g.userData.disc.rotation.z -= dt * 0.5;

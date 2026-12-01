@@ -152,7 +152,7 @@ export function makeFrame(el, t) {
         const style = { position: "absolute", left: "0", top: "0", whiteSpace: "nowrap", color: l.color || t.fg, textShadow: halo, font: `${l.strong ? "700 15px" : "12px"} system-ui, sans-serif`, willChange: "transform", background: backing, borderRadius: "5px", padding: "1px 5px" };
         const n = l.run ? button(labelsEl, { label: l.text, title: l.title, run: l.run }, Object.assign(style, { minHeight: LABEL_MIN + "px", minWidth: LABEL_MIN + "px", padding: "3px 5px", border: "none", background: backing })) : make("div", style, labelsEl);
         if (!l.run) n.textContent = l.text;
-        return { l, n, w: n.offsetWidth, h: n.offsetHeight };
+        return { l, n, w: n.offsetWidth + 1, h: n.offsetHeight };   // offsetWidth drops the part of a pixel the text takes
       });
     },
     tip(text, x, y) {
@@ -181,10 +181,12 @@ export function makeFrame(el, t) {
           const hit = () => taken.find(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]);
           // a label that must be read (stack) moves below what it would cover, rather than going
           for (let tries = 0, r = hit(); l.stack && r && tries < 3; tries++, r = hit()) y = r[1] + r[3] + 2;
+          // judged on the whole pixels it is drawn at
+          x = Math.round(x); y = Math.round(y);
           show = !hit();
         }
         n.style.display = show ? "" : "none";
-        if (show) { n.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; taken.push([x, y, w, h]); }
+        if (show) { n.style.transform = `translate(${x}px, ${y}px)`; taken.push([x, y, w, h]); }
         // over the thing the pointer rests on, a name lets the press through to it
         if (l.run) n.style.pointerEvents = show && held && held.x + o.x >= x && held.x + o.x <= x + w && held.y + o.y >= y && held.y + o.y <= y + h ? "none" : "auto";
       }
