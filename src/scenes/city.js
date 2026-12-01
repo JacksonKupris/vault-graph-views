@@ -463,7 +463,7 @@ export const city = {
     drive(0);
     let timer = 0;
     return {
-      targets: () => T.filter(t => only == null || t.d === only || t.d < 0).map(t => ({ at: [t.x, t.h / 2, t.z], r: Math.max(t.w * 0.7, Math.min(t.h * 0.3, 1.5)), key: { kind: "note", id: t.n.id, tip: `${name(t)}${t.level === 0 ? " · dark" : ""}${t.n.tasks ? ` · ${plural(t.n.tasks, "open task")}` : ""}` } })),
+      targets: () => T.filter(t => only == null || t.d === only || t.d < 0).map(t => ({ at: [t.x, t.h / 2, t.z], seen: [[t.x, t.h, t.z]], r: Math.max(t.w * 0.7, Math.min(t.h * 0.3, 1.5)), key: { kind: "note", id: t.n.id, tip: `${name(t)}${t.level === 0 ? " · dark" : ""}${t.n.tasks ? ` · ${plural(t.n.tasks, "open task")}` : ""}` } })),
       click(k) { if (k.kind === "note") open(k.id); },
       hover(k) { const h = k && k.kind === "note" ? k.id : null; if (h !== hovered) { hovered = h; paint(); } },
       update(next) { if ("selected" in next) { selected = next.selected && byId.has(next.selected) ? next.selected : null; paint(); } },

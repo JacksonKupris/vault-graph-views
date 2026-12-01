@@ -39,6 +39,31 @@ try {
     await ev(`${V}.api.hold(); ${V}.api.setStep(0); ${V}.api.setStep(${V}.api.steps())`); await page.drawn();
     same("slime: the ring is still there after the labels are rebuilt (animation stopped)", await rings(), 1);
   }
+  // a ring on a note that something solid stands in front of is faint; looking straight down, nothing is in front
+  if (await page.mount("city") === null) {
+    await page.drawn();
+    const all = await ev("window.__DATA.nodes.map(n => n.id)");
+    await ev(`${V}.mark(Object.fromEntries(${JSON.stringify(all)}.map(id => [id, 1])))`);
+    const faint = `[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none" && e.style.border).map(e => Number(getComputedStyle(e).opacity) < 0.6)`;
+    let low = 0, shown = 0;
+    for (const yaw of [0, 0.8, 1.6, 2.4, 3.2, 4, 4.8, 5.6]) {
+      await ev(`${V}.turn({ yaw: ${yaw}, pitch: 0.3 })`); await page.drawn();
+      const f = await ev(faint); low += f.filter(Boolean).length; shown += f.length;
+    }
+    ok(low > 0, `from low down, some ringed notes are behind buildings and their rings are faint (${low} of ${shown})`);
+    ok(low < shown / 2, "most are in the open");
+    await ev(`${V}.turn({ yaw: 0, pitch: 1.4 })`); await page.drawn();
+    const top = await ev(faint);
+    ok(top.length === 12 && top.filter(Boolean).length <= 1, `from above they are in the open (${top.filter(Boolean).length} faint of ${top.length})`);
+  }
+  // layers and glass that are seen through hide nothing: most of what these show from the front is in the open
+  for (const view of ["foodweb", "cones", "modes"]) {
+    if (await page.mount(view) !== null) { ok(false, `${view} mounts`); continue; }
+    await page.drawn();
+    await ev(`${V}.mark(Object.fromEntries(window.__DATA.nodes.map(n => [n.id, 1])))`); await page.drawn();
+    const f = await ev(`[...document.querySelectorAll(".vgv-rings > div")].filter(e => e.style.display !== "none" && e.style.border).map(e => Number(getComputedStyle(e).opacity) < 0.6)`);
+    ok(f.length > 0 && f.filter(Boolean).length <= f.length * 0.75, `${view} as it opens: ${f.filter(Boolean).length} of ${f.length} rings faint`);
+  }
   // a big vault marks hundreds of notes: twelve rings at most, and one button that counts the rest and lists them all
   if (await page.mount("city") === null) {
     await page.drawn();
