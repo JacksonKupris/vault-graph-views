@@ -18,6 +18,7 @@ import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
 import { plural, clip } from "../text.js";
 import { tooFew } from "./few.js";
+import { project } from "../pick.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5, moon: 2.6 };
@@ -263,6 +264,14 @@ export function addBody(L, data, inputs, body, at) {
   return { L: next, body: made };
 }
 // the path a body is on, as points from what it circles: one trip round
+// points the view has to hold: round every orbit (a moon's about where its body is now) and round the cloud's trip
+export function keptIn(L, points = 24) {
+  const trips = L.bodies.flatMap(b => { const c = b.parent ? bodyAt(L, b.parent) : [0, 0, 0]; return orbitPath(b, points).map(p => add(p, c)); });
+  if (!L.cloud) return trips;
+  const round = Array.from({ length: points }, (_, i) => { const a = (i / points) * 2 * Math.PI; const out = L.cloud.far + L.cloud.r / 2; return [Math.cos(a) * out, CLOUD.lift, Math.sin(a) * out]; });
+  return trips.concat(round);
+}
+
 export function orbitPath(b, points = 128) {
   const r = Math.hypot(...b.p), speed2 = b.v.reduce((s, v) => s + v * v, 0), a = 1 / (2 / r - speed2 / b.gm);
   if (!(a > 0)) return [];
@@ -606,7 +615,7 @@ export const cosmos = {
       if (L.cloud) {
         const g = nebula(L.cloud.r * SCALE, !focus || focus === "cloud"), where = () => L.cloud.p;
         model.add(g); moving.push({ g, at: where });
-        labels.push({ at: [0, 0, 0], where, text: "Unlinked notes", dy: -36, run: () => pick("cloud"), title: "Only Unlinked notes" });
+        labels.push({ at: [0, 0, 0], where, text: "Unlinked notes", dy: -36, stack: true, run: () => pick("cloud"), title: "Only Unlinked notes" });
       }
       fieldMesh = copies(new SphereGeometry(SIZE.free * SCALE, 8, 6), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55 }), L.field, (f, i, mat) => {
         mat.setPosition(...stage3(f.p));
@@ -972,8 +981,17 @@ export const cosmos = {
         place();
       },
       stat,
+      // the camera leaves room for where things will go, not only where they are: each body's orbit and the cloud's trip
+      keep: () => keptIn(L).map(stage3),
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
+      api: {
+        // where each body and the cloud are on the canvas, how far each reaches, and the room the controls leave
+        spots: () => {
+          const room = frame.room(stage), width = stage.canvas.clientWidth;
+          const at = (id, p, r) => { const q = project(stage, stage3(p)); return q && { id, x: q.x, y: q.y, r: r * SCALE * q.px }; };
+          return { width, ...room, spots: [...L.bodies.map(b => at(b.id, bodyAt(L, b.id), BODY_R[b.type] || 0)), L.cloud && at("cloud", L.cloud.p, L.cloud.r / 2)].filter(Boolean), count: L.bodies.length + (L.cloud ? 1 : 0) };
+        },
+        rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over || held) return;
         step(L, dt * PACE);

@@ -495,6 +495,27 @@ try {
     await page.shot("rings");
     await page.mount("cosmos"); await page.drawn();
   }
+  // framed so that every body and the cloud stay on the screen, between the key and the buttons, all the way round the cloud's trip
+  for (const mobile of [false, true]) {
+    const tab = mobile ? await openDev({ mobile }) : page, where = mobile ? "on a phone" : "on a desktop";
+    await tab.mount("cosmos"); await tab.drawn();
+    ok(await tab.ev(`[...document.querySelectorAll(".vgv-labels > *")].some(n => n.textContent === "Unlinked notes" && n.offsetParent)`), `the cloud's name is shown ${where}`);
+    const angle = `Math.atan2(${A}.layout().cloud.p[2], ${A}.layout().cloud.p[0])`, from = await tab.ev(angle);
+    await tab.ev(`${A}.step(100)`);
+    const to = await tab.ev(angle), turned = Math.abs(Math.atan2(Math.sin(to - from), Math.cos(to - from)));
+    const each = Math.round((100 * 2 * Math.PI) / 12 / turned), lost = [];
+    for (let i = 0; i < 12; i++) {
+      await tab.drawn();
+      const s = await tab.ev(`${A}.spots()`);
+      const out = s.spots.filter(p => p.x - p.r < 0 || p.x + p.r > s.width || p.y < s.top || p.y > s.bottom).map(p => `${p.id} at ${Math.round(p.x)},${Math.round(p.y)}`);
+      if (out.length || s.spots.length !== s.count) lost.push(`step ${i}: ${out.join(", ") || "behind the camera"}`);
+      await tab.ev(`${A}.step(${each})`);
+    }
+    ok(turned > 0 && !lost.length, `every body and the cloud stay on the screen ${where} (${lost.join("; ")})`);
+    await tab.shot(mobile ? "framed-phone" : "framed");
+    if (mobile) await tab.close();
+  }
+  await page.mount("cosmos"); await page.drawn();
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();
