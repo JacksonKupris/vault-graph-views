@@ -43,6 +43,21 @@ for (const p of PLANS) {
   same(`${p.name}: every district's name has clear ground`, town.districts.filter((d, i) => at.some(t => t.d === i && Math.hypot(t.x - d.nameAt[0], t.z - d.nameAt[2]) < t.w / 2 + 1.3)).map(d => d.name), []);
 }
 
+// the market is paved on clear ground, just in front of what the town builds where it stands
+const placed = (name, town) => {
+  const street = town.market;
+  const t = town.town, paved = [];
+  for (let x = -street.w / 2; x <= street.w / 2; x += 0.5) for (let z = street.z - street.deep / 2; z <= street.z + street.deep / 2; z += 0.5) paved.push([x, z]);
+  const over = paved.filter(([x, z]) => [...t.blocks, ...t.water, ...t.greens].some(a => inPoly(a.poly, x, z)) || t.roads.some(r => offLine(r.pts, x, z) < r.w / 2));
+  same(`${name}: the market covers no district, street, water or green`, over.slice(0, 3), []);
+  // how far forward the town itself reaches where the market stands: the market follows it, not the widest point
+  const near = [...t.blocks.map(a => a.poly), ...t.water.map(a => a.poly), ...t.greens.map(a => a.poly), ...t.roads.map(r => r.pts)]
+    .flatMap(pts => pts.slice(1).flatMap((b, i) => Array.from({ length: 41 }, (_, k) => [pts[i][0] + ((b[0] - pts[i][0]) * k) / 40, pts[i][1] + ((b[1] - pts[i][1]) * k) / 40])))
+    .filter(([x]) => Math.abs(x) <= street.w / 2 + 1.5);
+  const gap = street.z - street.deep / 2 - Math.max(0, ...near.map(q => q[1]));
+  ok(gap > 0 && gap < 5, `${name}: the market stands just in front of the town (${gap.toFixed(1)} away)`);
+};
+
 // notes in no topic stand in a tidy market, and the three tallest buildings are landmarks
 const crowd = { ...data, nodes: [...nodes, ...Array.from({ length: 33 }, (_, i) => N("s" + i, { cluster: 7, isolated: true }))] };
 for (const p of PLANS) {
@@ -50,8 +65,12 @@ for (const p of PLANS) {
   same(`${p.name}: every note in no topic has a stall`, stallsOf.length, 33);
   same(`${p.name}: no two stalls touch`, stallsOf.flatMap((a, i) => stallsOf.slice(i + 1).filter(b => Math.abs(a.x - b.x) < 1.3 && Math.abs(a.z - b.z) < 1.3).map(b => [a.n.id, b.n.id])), []);
   same(`${p.name}: all stand on the market's pavement`, stallsOf.filter(t => !street || Math.abs(t.x - street.x) > street.w / 2 - t.w / 2 || Math.abs(t.z - street.z) > street.deep / 2 - t.w / 2).map(t => t.n.id), []);
-  ok(!!street && street.w <= loose.bounds.x[1] - loose.bounds.x[0] && street.z - street.deep / 2 >= loose.town.bounds.z[1] && street.z + street.deep / 2 <= loose.bounds.z[1], `${p.name}: the market is in front of the town, no wider than it`);
+  ok(!!street && street.w <= loose.bounds.x[1] - loose.bounds.x[0] && street.z + street.deep / 2 <= loose.bounds.z[1], `${p.name}: the market is inside the ground, no wider than the town`);
+  placed(p.name, loose);
 }
+// a big town with a few loose notes: the market is narrow, and the town's furthest point is off to one side of it
+const few = { ...big, nodes: [...big.nodes, ...Array.from({ length: 5 }, (_, i) => N("s" + i, { cluster: 99, isolated: true }))] };
+for (const p of PLANS) placed(`${p.name}, a big town`, cityLayout(few, { now: NOW, plan: p.id }));
 same("with every note in a topic there is no market", cityLayout({ ...data, nodes: nodes.filter(n => n.id !== "none") }, { now: NOW }).market, null);
 same("the three tallest buildings are the landmarks, tallest first", L.landmarks, L.towers.filter(t => t.kind === "tower").sort((a, b) => b.h - a.h || (a.n.id < b.n.id ? -1 : 1)).slice(0, 3).map(t => t.n.id));
 

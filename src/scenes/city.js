@@ -23,6 +23,17 @@ export { PITCH };
 export const litLevel = (n, active, stale) => (stale(n) ? 0 : active(n) > 0.3 ? 2 : 1);
 
 const STALL = 1.7;   // from one stall to the next
+// the furthest forward anything of the town reaches within `half` of its middle line (its streets by their near edge)
+function reachOf(town, half) {
+  let reach = 0;
+  const walk = (pts, pad, shut) => pts.forEach(([x, z], i) => {
+    const [u, v] = pts[i + 1] || (shut ? pts[0] : pts[i]), steps = Math.max(1, Math.ceil(Math.hypot(u - x, v - z) / 0.5));
+    for (let k = 0; k < steps; k++) if (Math.abs(x + ((u - x) * k) / steps) <= half) reach = Math.max(reach, z + ((v - z) * k) / steps + pad);
+  });
+  for (const a of [...town.blocks, ...town.water, ...town.greens]) walk(a.poly, 0, true);
+  for (const r of town.roads) walk(r.pts, r.w / 2);
+  return reach;
+}
 // Where everything stands. Pure (no GPU), so tests check it.
 //   plan (the id used) · town (what townPlan laid out: blocks, roads, water, greens, monument)
 //   towers [{ n, x, z, a (the way it faces), w, h, kind: "tower"|"hall"|"stall", d (district index, -1 for a stall), level }]
@@ -46,19 +57,21 @@ export function cityLayout(data, { now = Date.now(), plan } = {}) {
   });
   // the notes in no district stand in a market in front of the town: tidy rows, in an order set by their names
   const loose = data.nodes.filter(n => !special(n) && !placed.has(n.id)).sort((a, b) => hash(a.id) - hash(b.id) || (a.id < b.id ? -1 : 1));
-  const across = Math.max(town.bounds.x[1] - town.bounds.x[0], 12), front = town.bounds.z[1] + 3;
+  const across = Math.max(town.bounds.x[1] - town.bounds.x[0], 12);
   const perRow = Math.max(1, Math.min(Math.floor((across - 2) / STALL), Math.max(8, Math.ceil(Math.sqrt(loose.length * 6))))), lines = Math.ceil(loose.length / perRow);
+  const wide = Math.min(across, Math.min(perRow, loose.length) * STALL + 0.4);
+  const front = reachOf(town, wide / 2 + 1.5) + 3;   // just past what the town builds where the market will stand
   loose.forEach((n, j) => {
     const line = Math.floor(j / perRow), inLine = Math.min(perRow, loose.length - line * perRow);
     towers.push({ n, x: (j % perRow - (inLine - 1) / 2) * STALL, z: front + line * STALL, a: 0, w: 0.7, h: 0.8, kind: "stall", d: -1, level: 1 });
   });
-  const market = loose.length ? { x: 0, z: front + ((lines - 1) * STALL) / 2, w: Math.min(across, Math.min(perRow, loose.length) * STALL + 0.4), deep: lines * STALL + 0.8, notes: loose.length } : null;
+  const market = loose.length ? { x: 0, z: front + ((lines - 1) * STALL) / 2, w: wide, deep: lines * STALL + 0.8, notes: loose.length } : null;
   // the notes written in the last week, newest first, at most 15: the ones a look may mark as new (the cranes)
   const week = now - 7 * 864e5, bornAt = t => (typeof t.n.born === "string" ? Date.parse(t.n.born) : NaN);
   const fresh = towers.filter(t => t.kind === "tower" && bornAt(t) >= week).sort((a, b) => bornAt(b) - bornAt(a)).slice(0, 15).map(t => t.n.id);
   // the three tallest buildings, which the view names
   const landmarks = towers.filter(t => t.kind === "tower").sort((a, b) => b.h - a.h || (a.n.id < b.n.id ? -1 : 1)).slice(0, 3).map(t => t.n.id);
-  return { plan: planOf(plan).id, town, towers, districts: ds, front, fresh, landmarks, market, bounds: { x: [-across / 2, across / 2], z: [town.bounds.z[0], market ? market.z + market.deep / 2 + 0.5 : front] } };
+  return { plan: planOf(plan).id, town, towers, districts: ds, front, fresh, landmarks, market, bounds: { x: [-across / 2, across / 2], z: [town.bounds.z[0], Math.max(town.bounds.z[1], market ? market.z + market.deep / 2 + 0.5 : front)] } };
 }
 
 // things looked up by where they are: each is filed under every cell of a coarse grid its box touches
