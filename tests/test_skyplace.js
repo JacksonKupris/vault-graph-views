@@ -2,7 +2,7 @@
 // each held note's starting orbit around its captor. The same vault gives the same sky on every computer.
 //   node tests/test_skyplace.js
 import { checks } from "./kit.js";
-import { firstSky, arrange, noteStart, holds, RING0, RING_RATIO, BIN_SEP } from "../src/sky.js";
+import { firstSky, arrange, noteStart, holds, RING0, RING_RATIO, BIN_SEP, BODY_R } from "../src/sky.js";
 
 const { ok, same, done } = checks("skyplace");
 const note = (id, extra) => ({ id, name: id, cluster: 0, folder: "", tags: [], age: 1, recent: 0, ...extra });
@@ -42,8 +42,10 @@ const start = (id, body, extra, hold) => { const n = { ...nodes.find(x => x.id =
 const star = { id: "star:m1", type: "star", target: "m1" };
 const calm = start("m1n0", star), comet = start("m1n0", star, { recent: 3 }), stale = start("m1n0", star, { age: 900 });
 ok(near(len(calm.p), 85), "a ring 1 note starts 85 from its star: " + len(calm.p));
-ok(near(len(comet.p), 85 * 0.4), "a note edited lately plunges in on a long ellipse");
-ok(near(len(stale.p), 85 * 0.45), "so does one long untouched, less so");
+ok(len(comet.p) < 85 * 0.6, "a note edited lately plunges in on a long ellipse: " + len(comet.p).toFixed(0));
+ok(len(stale.p) > len(comet.p) && len(stale.p) < 85 * 0.65, "so does one long untouched, less so: " + len(stale.p).toFixed(0));
+ok(near(len(comet.p), 1.8 * BODY_R.star), "but never into its star: " + len(comet.p).toFixed(0));
+ok(near(len(start("m1n0", star, { recent: 3 }, { body: star.id, ring: 3 }).p), 195 * 0.4), "and a far ring's orbit is as long as ever");
 ok(calm.gm === 30 && near(calm.p.reduce((s, v, i) => s + v * calm.v[i], 0), 0), "it moves round its star");
 const turn = s => s.p[2] * s.v[0] - s.p[0] * s.v[2];
 ok(turn(start("m1n0", star, {}, { body: star.id, ring: 1, retro: true })) * turn(calm) < 0, "a backwards note goes the other way");
@@ -56,5 +58,12 @@ const between = start("m1n0", pair, {}, { body: "bin", between: true });
 ok(len(between.p) > BIN_SEP * 2.5 && between.gm === 48, "a note between a pair circles both, far out: " + len(between.p));
 const hole = { id: "hole", type: "blackhole", target: "stale" };
 const falling = start("old", hole, {}, { body: "hole", falling: true });
-ok(len(falling.p) >= 12 && len(falling.p) <= 37 && falling.gm === 90, "a falling note starts close to the black hole");
+const fallen = Array.from({ length: 8 }, (_, j) => len(start("m1n" + j, hole, {}, { body: "hole", falling: true }).p));
+ok(fallen.every(r => r >= 1.8 * BODY_R.blackhole && r <= 72) && falling.gm === 90, "a falling note starts close to the black hole, outside it: " + fallen.map(r => r.toFixed(0)));
+// every kind of captor, at every age: the closest point of the orbit stays clear of the body
+const closest = s => { const r = len(s.p), a = 1 / (2 / r - s.v.reduce((t, v) => t + v * v, 0) / s.gm), h = len([s.p[1] * s.v[2] - s.p[2] * s.v[1], s.p[2] * s.v[0] - s.p[0] * s.v[2], s.p[0] * s.v[1] - s.p[1] * s.v[0]]); return a * (1 - Math.sqrt(Math.max(0, 1 - (h * h) / (s.gm * a)))); };
+const captors = [[star, { ring: 1 }], [star, { ring: 3 }], [planet, {}], [pair, { anchor: 0, between: false }], [hole, { falling: true }]];
+const inside = captors.flatMap(([body, hold]) => [{}, { recent: 3 }, { age: 100 }, { age: 5000 }].flatMap(extra => Array.from({ length: 8 }, (_, j) => [body.type, closest(start("m1n" + j, body, extra, { body: body.id, ...hold }))])))
+  .filter(([type, r]) => r < 1.8 * BODY_R[type === "binary" ? "binary" : type] - 1e-6);
+same("no held note ever passes into the body that holds it", inside, []);
 done();

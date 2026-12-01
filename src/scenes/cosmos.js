@@ -5,7 +5,7 @@
 //   inputs.bodies  the host's placed bodies (sky.js); left out, the vault's first sky · inputs.kept  note ids a black hole leaves
 //   onOpen(id) a note · onAction("graph") when there is nothing to put in the sky
 import { Group, Mesh, Line, SphereGeometry, RingGeometry, TorusGeometry, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, MeshPhongMaterial, LineBasicMaterial, Sprite, SpriteMaterial, PointLight, Color, Matrix4, AdditiveBlending, DoubleSide } from "three";
-import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP } from "../sky.js";
+import { firstSky, arrange, holds, noteStart, gmOf, RING0, BIN_SEP, BODY_R } from "../sky.js";
 import { advance, onOrbit, tiltOf } from "../gravity.js";
 import { special, activityOf, hash } from "../notes.js";
 import { copies, mix, scrap, softDot } from "../models/parts.js";
@@ -13,7 +13,7 @@ import { plural, clip } from "../text.js";
 import { tooFew } from "./few.js";
 
 export const SCALE = 0.06;   // stage units to a unit of the sky
-export const SIZE = { star: 26, binary: 20, planet: 15, blackhole: 20, repulsor: 14, note: 5, free: 3.5 };
+export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316";
 
 // The sky and where everything is in it. Pure (no GPU), so tests check it.

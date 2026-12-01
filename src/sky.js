@@ -85,6 +85,8 @@ export const gmOf = b => GM_UNIT * (BODY_GM[b.type] || 0) * (b.mass || 1);
 export const GM_CORE = 260;     // the core the bodies go round
 export const RING0 = 360, RING_RATIO = Math.pow((1 + Math.sqrt(5)) / 2, 2 / 3);   // golden-ratio spacing of periods
 export const BIN_SEP = 156;     // how far apart the two stars of a pair sit
+export const BODY_R = { star: 26, binary: 20, planet: 15, blackhole: 20, repulsor: 14 };   // how big each is, in the sky's units
+const CLEAR = 1.8, LONGEST = 0.6;   // a held note stays this many radii from its body's middle; the longest ellipse
 const FIRST_MAPS = 6;
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -140,9 +142,12 @@ export function arrange(data, bodies) {
 export function noteStart(data, note, hold, body) {
   const h = hash(note.id), limit = (data.quality && data.quality.stale_days) || 180;
   const comet = note.recent > 0 && !hold.falling && !hold.between;
-  const e = comet ? 0.6 : hold.falling || hold.between ? 0 : Math.min(0.55, Math.max(0, ((note.age || 0) - 30) / (limit * 2)));
-  const reach = hold.falling ? 12 + (h % 6) * 5 : hold.between ? BIN_SEP * 2.6 + 6 + (h % 18)
+  const clear = CLEAR * BODY_R[body.type];
+  const reach = hold.falling ? clear + (h % 6) * 7 : hold.between ? BIN_SEP * 2.6 + 6 + (h % 18)
     : body.type === "star" ? 30 + (hold.ring || 1) * 55 : body.type === "binary" ? 42 : 40 + (h % 3) * 8;
+  // close to a body every ellipse is rounder in the same proportion, so the longer one stays the longer
+  const long = comet ? LONGEST : hold.falling || hold.between ? 0 : Math.min(0.55, Math.max(0, ((note.age || 0) - 30) / (limit * 2)));
+  const e = long * Math.min(1, (1 - clear / reach) / LONGEST);
   const [lean, bearing] = tiltOf([].concat(body.target || body.id).join("|"));
   const gm = hold.between ? 2 * gmOf(body) : gmOf(body);
   return { gm, ...onOrbit({ gm, a: reach, e, angle: (h % 6283) / 1000, tilt: [lean * 0.75 + tiltOf(note.id)[0] * 0.25, bearing], dir: hold.retro ? -1 : 1 }) };
