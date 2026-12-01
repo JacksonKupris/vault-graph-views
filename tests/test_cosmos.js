@@ -115,6 +115,19 @@ try {
   await ev(`${V}.update({ bodies: [{ id: "p", type: "planet", target: ${JSON.stringify(sky.word)} }] })`); await page.drawn();
   ok((await worlds()).every(x => x.star === null && x.day > 0.99), "with no star in the sky it is lit from the middle");
   await page.mount("cosmos"); await page.drawn();
+  // the black hole: light bent over its top and under it, and notes drawn out towards it, the nearer the longer
+  const holes = await ev(`${A}.holes()`);
+  ok(holes.length === 1 && holes[0].facing > 0.999 && holes[0].top > holes[0].bottom * 1.5 && holes[0].bottom > 0.1,
+    `light bends over the top of the black hole and, fainter, under it (${JSON.stringify(holes)})`);
+  const falls = () => ev(`${A}.falls()`);
+  const drawnOut = f => f.filter(n => n.falling).every(n => n.stretch > 1.3 && n.toward > 0.99);
+  const f = await falls(), going = f.filter(n => n.falling).sort((a, b) => a.far - b.far);
+  ok(going.length > 1 && drawnOut(f), `every falling note is drawn out towards the black hole (${going.length}: ${going.slice(0, 3).map(n => n.stretch.toFixed(2))})`);
+  ok(going.length > 1 && going[0].far < going.at(-1).far && going[0].stretch > going.at(-1).stretch, "the nearer, the longer");
+  ok(f.some(n => !n.falling) && f.filter(n => !n.falling).every(n => Math.abs(n.stretch - 1) < 1e-3), "a note round a star stays round");
+  await ev(`${A}.step(700)`); await page.drawn();
+  ok(drawnOut(await falls()), "and still points at it further round");
+  await ev(`${A}.step(-700)`);
   const first = await ev(`${A}.layout().t`);
   const names = `[...document.querySelectorAll(".vgv-labels > *")].filter(n => n.offsetParent).map(n => n.textContent + " " + n.style.transform).join()`;
   await page.drawn();

@@ -16,6 +16,8 @@ export const SCALE = 0.06;   // stage units to a unit of the sky
 export const SIZE = { ...BODY_R, note: 5, free: 3.5 };
 const SPIN = 0.12, SWIRL = 0.04;   // radians a second: a star's surface, its corona
 const NIGHT = 0.82;                // how much of a planet's colour its night side hides
+const BENT = 0.4;                  // how bright the light bent under a black hole is, against 0.9 over it
+const STRETCH = 3, CLOSE = [1.8, 4];   // a falling note is up to 1 + STRETCH times longer: fully at the first distance (in hole radii), not at all past the second
 const PACE = 60, LABELS = 8, HOT = "#fff3d0", FIRE = "#f97316", NET = "#4f6fb8";
 // the grid: how far a pull dips it, how broad a dip is, the deepest it goes, the gap under the lowest orbit, and its fineness
 const WELL = 240, SOFT = 55, DEEPEST = 480, UNDER = 40, GRID = { lines: 37, points: 72 };
@@ -93,7 +95,8 @@ export const cosmos = {
     const byId = new Map(data.nodes.map(n => [n.id, n])), name = id => (byId.get(id) || { name: id }).name, act = activityOf(data.nodes);
     const colour = c => theme.palette[(c || 0) % theme.palette.length], colourOf = id => colour((byId.get(id) || {}).cluster);
     let model = null, moving = [], noteMesh = null, grid = null, labels = [], focus = null, paused = false, over = false;
-    const m = new Matrix4();
+    const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
+    let sizes = [];
     const title = b => (b.type === "blackhole" ? "Stale notes" : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target));
     const topicOf = b => {
       const count = new Map();
@@ -192,8 +195,18 @@ export const cosmos = {
       const disc = new Mesh(geo, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, blending: AdditiveBlending, depthWrite: false }));
       disc.rotation.x = -Math.PI / 2 + 0.3; g.add(disc);
       // the ring of light bent round it, always facing the viewer
-      const bent = new Mesh(new TorusGeometry(r * 1.18, r * 0.045, 8, 96), new MeshBasicMaterial({ color: HOT }));
-      g.add(bent); g.userData.facing = bent; g.userData.disc = disc;
+      const bent = new Mesh(new TorusGeometry(r * 1.18, r * 0.025, 8, 96), new MeshBasicMaterial({ color: mix(HOT, FIRE, 0.45) }));
+      // the far side of the disc, its light bent over the top of the hole and, fainter, under it
+      const over = new RingGeometry(r * 1.2, r * 2.15, 96, 6), q = over.getAttribute("position"), glow = [];
+      for (let i = 0; i < q.count; i++) {
+        const d = (Math.hypot(q.getX(i), q.getY(i)) / r - 1.2) / 0.95, up = Math.sin(Math.atan2(q.getY(i), q.getX(i)));
+        c.set(mix(HOT, FIRE, d)).multiplyScalar((1 - d) * up * up * (up > 0 ? 0.9 : BENT));
+        glow.push(c.r, c.g, c.b);
+      }
+      over.setAttribute("color", new Float32BufferAttribute(glow, 3));
+      const arc = new Mesh(over, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, blending: AdditiveBlending, depthWrite: false }));
+      const lens = new Group(); lens.add(bent, arc);
+      g.add(lens); g.userData.facing = lens; g.userData.disc = disc; g.userData.arc = arc;
       return g;
     }
     const line = (points, c, opacity) => new Line(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points.flatMap(stage3), 3)), new LineBasicMaterial({ color: c, transparent: true, opacity, depthWrite: false }));
@@ -245,9 +258,9 @@ export const cosmos = {
         if (labels.length < LABELS) labels.push({ at, where, text: clip(title(b), 22), dy: -36, run: () => pick(b.id), title: `Only ${title(b)}` });
       }
       // one mesh for all the held notes, moved every step; a note edited lately is the brighter
+      sizes = L.notes.map(n => (SIZE.note + 2 * act(byId.get(n.id))) * SCALE);
       noteMesh = copies(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: "#ffffff" }), L.notes, (n, i, mat) => {
-        const s = (SIZE.note + 2 * act(byId.get(n.id))) * SCALE;
-        mat.makeScale(s, s, s).setPosition(...stage3(noteAt(L, n)));
+        shape(n, sizes[i], mat);
         return faded(mix(colourOf(n.id), "#ffffff", 0.4 * act(byId.get(n.id))), !focus || focus === n.body);
       });
       model.add(noteMesh);
@@ -263,6 +276,15 @@ export const cosmos = {
       frame.chip(b ? `Only ${clip(title(b), 28)}` : null, () => pick(null));
       controls();
     }
+    // a held note's shape where it is now: round, or drawn out towards the black hole it falls into, the nearer the longer
+    function shape(n, s, mat) {
+      at3.set(...stage3(noteAt(L, n)));
+      if (!n.hold.falling) return mat.makeScale(s, s, s).setPosition(at3);
+      way.set(...stage3(bodyAt(L, n.body))).sub(at3);
+      const near = SIZE.blackhole * CLOSE[0] * SCALE, far = SIZE.blackhole * CLOSE[1] * SCALE;
+      const k = 1 + STRETCH * Math.min(1, Math.max(0, (far - way.length()) / (far - near)));
+      return mat.compose(at3, turn.setFromUnitVectors(ALONG, way.normalize()), size3.set(s * k, s / Math.sqrt(k), s / Math.sqrt(k)));
+    }
     // everything to where it is now
     function place() {
       for (const p of moving) {
@@ -270,7 +292,7 @@ export const cosmos = {
         if (p.toward) p.g.userData.sun.lit.lookAt(...stage3(p.toward()));
         if (p.light) p.g.userData.dark.lookAt(...stage3(p.light().at));
       }
-      L.notes.forEach((n, i) => { noteMesh.getMatrixAt(i, m); m.setPosition(...stage3(noteAt(L, n))); noteMesh.setMatrixAt(i, m); });
+      L.notes.forEach((n, i) => noteMesh.setMatrixAt(i, shape(n, sizes[i], m)));
       noteMesh.instanceMatrix.needsUpdate = true;
       for (const l of labels) stage3(l.where()).forEach((v, i) => { l.at[i] = v; });
       letDown();
@@ -295,6 +317,25 @@ export const cosmos = {
         let near = 0, far = 0;
         for (let i = 1; i < at.count; i++) { if (at.getZ(i) > at.getZ(near)) near = i; if (at.getZ(i) < at.getZ(far)) far = i; }
         return { star: light.id, day, night: col.getW(far), noon: col.getW(near) };
+      });
+    }
+    // what each black hole shows now: how squarely its bent light faces the viewer, and how bright it is over and under
+    function holes() {
+      const face = new Vector3(), ahead = new Vector3(), q = new Quaternion();
+      return moving.filter(p => p.g.userData.arc).map(p => {
+        const { arc, facing } = p.g.userData, at = arc.geometry.getAttribute("position"), col = arc.geometry.getAttribute("color");
+        const most = side => Math.max(...Array.from({ length: at.count }, (_, i) => (at.getY(i) * side > 0 ? Math.max(col.getX(i), col.getY(i), col.getZ(i)) : 0)));
+        return { facing: face.set(0, 0, 1).applyQuaternion(facing.getWorldQuaternion(q)).dot(ahead.set(0, 0, 1).applyQuaternion(stage.camera.quaternion)), top: most(1), bottom: most(-1) };
+      });
+    }
+    // each held note as drawn: how much longer than wide, how squarely its length points at its body, how far it is from it
+    function falls() {
+      const pos = new Vector3(), long = new Vector3(), side = new Vector3(), up = new Vector3(), to = new Vector3();
+      return L.notes.map((n, i) => {
+        noteMesh.getMatrixAt(i, m); m.extractBasis(long, side, up); pos.setFromMatrixPosition(m);
+        to.set(...stage3(bodyAt(L, n.body))).sub(pos);
+        const far = to.length();
+        return { id: n.id, falling: !!n.hold.falling, stretch: long.length() / side.length(), toward: long.normalize().dot(to.normalize()), far };
       });
     }
     // the deepest point of the grid as drawn: where it is, and how far under the level
@@ -357,7 +398,7 @@ export const cosmos = {
       },
       stat,
       today: () => { const n = falling()[0]; return n ? { text: `${name(n.id)} is stale and falling into the black hole.`, label: "Open note", run: () => onOpen(n.id) } : null; },
-      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, step: frames => { step(L, frames); invalidate(); } },
+      api: { layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over) return;
         step(L, dt * PACE);
