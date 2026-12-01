@@ -47,7 +47,8 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       if (down.size === 2) { const g = spread(); if (gap > 0 && g > 0) { s.dist = clamp((s.dist * gap) / g); turned = true; onChange(); } gap = g; return; }
-      if (!moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 4) moved = true;
+      // a finger shakes more than a mouse, so it may wander further before the press counts as a drag
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) > (e.pointerType === "touch" ? 10 : 3)) moved = true;
       if (!moved) return;
       turned = true;
       if (!lifted) slide(dx, dy);
@@ -56,7 +57,7 @@ export function makeOrbit(stage, { yaw = 0.6, pitch = 0.3, dist = 48, min = 15, 
     },
     pointerup(e) {
       if (!down.delete(e.pointerId)) return;
-      if (!moved && !down.size && onClick) onClick(e.clientX, e.clientY);
+      if (!moved && !down.size && !e.button && onClick) onClick(e.clientX, e.clientY);   // not a right or middle click
     },
     pointercancel(e) { down.delete(e.pointerId); },
     wheel(e) {
