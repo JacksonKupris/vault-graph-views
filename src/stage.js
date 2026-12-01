@@ -11,6 +11,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { LEVELS, qualityOf, gpuName } from "./quality.js";
+import { KINDS, light as litUp, contactShade } from "./lit.js";
 
 const WIDE = 50, LONG = 9;
 const NEAR = 1.12;   // how much wider than the bulk the whole model may be and still be framed entire   // the camera's angle of view, in degrees
@@ -26,7 +27,7 @@ ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.re
     color *= shown / peak;
     return mix( color, vec3( shown ), 1.0 - 1.0 / ( 0.15 * max( peak - 1.0, 0.0 ) + 1.0 ) );
   }`);
-export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false, quality = null } = {}) {
+export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0.6, glow = null, whole = false, quality = null, lit = false } = {}) {
   const level = quality || qualityOf({ gpu: gpuName(), phone: !!globalThis.matchMedia?.("(pointer: coarse)").matches }), afford = LEVELS[level];
   const renderer = new WebGLRenderer({ antialias: afford.samples > 0 });
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, afford.ratio));
@@ -36,10 +37,11 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
   const scene = new Scene();
   if (fog) scene.fog = new Fog(new Color(t.bg), fog[0], fog[1]);
   const camera = new PerspectiveCamera(WIDE, 1, 0.1, 400);
-  scene.add(new AmbientLight(0xffffff, ambient));
+  scene.add(new AmbientLight(0xffffff, lit ? ambient * 0.35 : ambient));   // lit: the surroundings fill the shade
   const sun = new DirectionalLight(0xffffff, 2.2);
   if (light === "camera") { sun.position.set(-0.5, 0.9, 0.45); camera.add(sun); camera.add(sun.target); sun.target.position.set(0, 0, -1); scene.add(camera); }
   else { sun.position.set(20, 30, 25); scene.add(sun); }
+  const lights = lit ? litUp({ renderer, scene, sun, size: afford.shadows }) : null;
   function resize() {
     const w = el.clientWidth || 300, h = el.clientHeight || 300;
     renderer.setSize(w, h);
@@ -116,12 +118,14 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (inside(boxAt(m))) hi = m; else lo = m; }
     const b = boxAt(hi);
     if (!b) return 0;
+    lights?.cover(centre, good);
     fitK = hi / homeDist;
     shift = [((b.x[0] + b.x[1]) / 2) * (W / 2), ((1 - (b.y[0] + b.y[1]) / 2) / 2) * H - (top + tall / 2)];
     return ((b.x[1] - b.x[0]) / 2) * ((b.y[1] - b.y[0]) / 2) * (H / tall);
   }
   let dome = null;
   return {
+    kinds: KINDS, material: (kind, color) => KINDS[kind](color), contact: contactShade,
     quality: level, renderer, scene, camera, resize, canvas: renderer.domElement, fit, changed: () => holds() !== seen, centre,
     // where the bulk of what is drawn sits on the canvas as the camera stands: { left, top, right, bottom, width, height }
     // in CSS pixels, cut to the canvas, strays left out as in fit(). null when nothing is in front of the camera.
@@ -183,6 +187,7 @@ export function makeStage(el, t, { fog = [40, 120], light = "fixed", ambient = 0
     dispose() {
       scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); });
       if (composer) composer.dispose();
+      lights?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },

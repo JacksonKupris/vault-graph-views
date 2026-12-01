@@ -11,7 +11,25 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // the real stage with one slanted, unlit square on it
 const entry = `
   import { makeStage } from "./src/stage.js";
-  import { Mesh, PlaneGeometry, MeshBasicMaterial } from "three";
+  import { Mesh, PlaneGeometry, BoxGeometry, SphereGeometry, MeshBasicMaterial } from "three";
+  // a lit stage: a pale ground, a block standing on it and a ball of each material; read back as the picture's pixels
+  window.lit = async (quality, kind) => {
+    const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
+    const stage = makeStage(el, { bg: "#101014" }, { fog: false, quality, lit: true });
+    const ground = new Mesh(new PlaneGeometry(60, 60).rotateX(-Math.PI / 2), stage.material("matte", "#b0b0b0"));
+    const block = new Mesh(new BoxGeometry(4, 10, 4), stage.material("matte", "#b0b0b0")); block.position.y = 5;
+    const ball = new Mesh(new SphereGeometry(3, 32, 24), stage.material(kind, "#c0c0c0")); ball.position.set(-9, 3, 4);
+    ground.userData.backdrop = true; stage.scene.add(ground, block, ball, stage.contact([{ x: 0, z: 0, w: 4, d: 4 }]));
+    stage.fit({ dist: 40, yaw: 0, pitch: 1.2 }); stage.orbit(0, 1.2, 40);
+    const img = new Image(); img.src = stage.snapshot(); await img.decode();
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d"); x.drawImage(img, 0, 0);
+    // the brightness where a point of the world is drawn
+    const at = (px, py, pz) => { const v = block.position.clone().set(px, py, pz).project(stage.camera); const d = x.getImageData(Math.round((v.x + 1) / 2 * c.width) - 2, Math.round((1 - v.y) / 2 * c.height) - 2, 5, 5).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += d[i] + d[i + 1] + d[i + 2]; return t / 75; };
+    const out = { // the sun stands at (+x, up, +z): the shadow falls towards -x and -z
+      shade: at(-4, 0, -4), open: at(0, 0, 6), near: at(0, 0, 2.4), far: at(0, 0, 6),
+      ball: [at(-9, 6, 4), at(-9, 3, 7), at(-11, 3, 5)], shadows: stage.renderer.shadowMap.enabled, kinds: Object.keys(stage.kinds) };
+    stage.dispose(); el.remove(); return out;
+  };
   window.draw = async (color, glow, quality = "full") => {
     const el = document.createElement("div"); el.style.cssText = "width:400px;height:300px"; document.body.appendChild(el);
     const stage = makeStage(el, { bg: "#101014" }, { fog: false, glow, quality });
@@ -46,6 +64,14 @@ try {
   // the headless browser draws in software: left to choose, the stage is plain and smooths nothing
   const own = await page.ev(`window.draw("${COLOURS[0]}", ${JSON.stringify(GLOW)}, null)`);
   ok(own.level === "plain" && own.between < own.rows / 4, `in software the stage chooses plain, with no smoothing (${own.level}, ${own.between} part-way pixels over ${own.rows} rows)`);
+  const full = await page.ev('window.lit("full", "matte")'), plain = await page.ev('window.lit("plain", "matte")');
+  ok(full.shadows && full.shade < full.open * 0.8, `the block casts a shadow on the ground (${full.shade.toFixed(0)} in it, ${full.open.toFixed(0)} in the open)`);
+  ok(!plain.shadows && Math.abs(plain.shade - plain.open) < plain.open * 0.1, `plain casts none (${plain.shade.toFixed(0)} against ${plain.open.toFixed(0)})`);
+  ok(full.near < full.far * 0.92, `the ground darkens where the block meets it (${full.near.toFixed(0)} beside it, ${full.far.toFixed(0)} away)`);
+  ok(["matte", "metal", "glass", "light"].every(k => full.kinds.includes(k)), `the material kit has matte, metal, glass and light (${full.kinds.join(", ")})`);
+  const metal = await page.ev('window.lit("full", "metal")'), lamp = await page.ev('window.lit("full", "light")');
+  ok(metal.ball.some((v, i) => Math.abs(v - full.ball[i]) > 20), `metal reflects its surroundings, unlike matte (${metal.ball.map(Math.round)} against ${full.ball.map(Math.round)})`);
+  ok(Math.max(...lamp.ball) - Math.min(...lamp.ball) < 8, `a light is the same bright on every side (${lamp.ball.map(Math.round)})`);
   const night = "#14161e", sky = await page.ev(`window.draw("${night}", ${JSON.stringify(GLOW)})`);
   ok(sky.middle.every((v, k) => v < rgb(night)[k]), `${night}: a night colour stays deep, not greyed (drawn ${sky.middle.join(",")})`);
 } catch (e) {
