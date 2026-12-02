@@ -302,7 +302,8 @@ export const cosmos = {
     let model = null, moving = [], noteMesh = null, fieldMesh = null, rockMesh = null, tailMesh = null, moonMesh = null, health = new Map(), wormLines = [], wake = null, grid = null, labels = [], focus = null, paused = false, over = false;
     let held = null, last = null;   // the body being dragged · the last change to the sky: what to say, and how to undo it
     let adding = null;              // null · "choose" a body to add · the one being placed
-    let populating = false, pace = 1;   // the list of proposed bodies is open · how fast the sky moves, a multiple of normal
+    let populating = false, pace = 1;
+    const hidden = new Set(), layersOpen = { open: false };   // the layers switched off · whether their list is open   // the list of proposed bodies is open · how fast the sky moves, a multiple of normal
     const m = new Matrix4(), at3 = new Vector3(), way = new Vector3(), size3 = new Vector3(), turn = new Quaternion(), ALONG = new Vector3(1, 0, 0);
     let sizes = [], start = null, begun = null;
     const title = b => (b.name ? b.name : b.type === "blackhole" ? (staleHole(b) ? "Stale notes" : "Black hole") : b.type === "binary" ? b.target.map(name).join(" + ") : b.type === "star" ? name(b.target) : String(b.target).replace(/^tag:/, "#"));
@@ -581,7 +582,7 @@ export const cosmos = {
     function draw() {
       if (model) scrap(stage.scene, model);
       model = new Group(); moving = []; labels = []; health.clear();
-      grid = net(); model.add(grid);
+      grid = net(); grid.userData.layer = "grid"; model.add(grid);
       const shades = [];   // each trail's colour, in the order trailsOf gives them
       const rings = new Set();   // bodies that share a ring share its line
       const faded = (c, mine) => (mine ? c : mix(c, theme.bg, 0.82));
@@ -606,7 +607,7 @@ export const cosmos = {
         if (!rings.has(ring)) {
           rings.add(ring);
           const path = line(orbitPath(b), faded(theme.muted, mine), 0.18);
-          model.add(path);
+          path.userData.layer = "orbits"; model.add(path);
           if (b.parent) moving.push({ g: path, at: () => bodyAt(L, b.parent) });
         }
         const at = [0, 0, 0], where = () => bodyAt(L, b.id);
@@ -621,7 +622,7 @@ export const cosmos = {
       model.add(noteMesh);
       if (L.cloud) {
         const g = nebula(L.cloud.r * SCALE, !focus || focus === "cloud"), where = () => L.cloud.p;
-        model.add(g); moving.push({ g, at: where });
+        g.userData.layer = "nebula"; model.add(g); moving.push({ g, at: where });
         labels.push({ at: [0, 0, 0], where, text: "Unlinked notes", dy: -36, stack: true, run: () => pick("cloud"), title: "Only Unlinked notes" });
       }
       fieldMesh = copies(new SphereGeometry(SIZE.free * SCALE, 8, 6), new MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55 }), L.field, (f, i, mat) => {
@@ -631,9 +632,9 @@ export const cosmos = {
       model.add(fieldMesh);
       rockMesh = copies(stone(), new MeshBasicMaterial({ vertexColors: true }), L.belt, (k, i, mat) => { tumble(k, mat); return faded(ROCK, !focus); });
       rockMesh.frustumCulled = false;
-      model.add(rockMesh);
+      rockMesh.userData.layer = "belt"; model.add(rockMesh);
       tailMesh = ribbons();
-      model.add(tailMesh);
+      tailMesh.userData.layer = "comets"; model.add(tailMesh);
       moonMesh = copies(new SphereGeometry(1, 8, 6), new MeshBasicMaterial({ color: "#ffffff" }), moonsOf(L), (moon, i, mat) => {
         orb(moon, mat);
         return faded(MOONS.color, !focus || focus === moon.body);
@@ -641,9 +642,11 @@ export const cosmos = {
       moonMesh.frustumCulled = false; moonMesh.userData.backdrop = true;
       model.add(moonMesh);
       wake = arcs(shades);
-      model.add(wake);
+      wake.userData.layer = "trails"; model.add(wake);
       wormLines = L.worms.map(tunnel);
+      for (const w of wormLines) w.userData.layer = "wormholes";
       if (wormLines.length) model.add(...wormLines);
+      for (const o of model.children) if (o.userData.layer) o.visible = !hidden.has(o.userData.layer);
       stage.scene.add(model);
       place();
       frame.labels(labels); frame.stat(stat());
@@ -840,12 +843,20 @@ export const cosmos = {
         if (proposed().length) buttons.push({ label: "Populate", title: "Add bodies for the maps and tags that have none", run: () => { populating = true; last = null; controls(); } });
         if (L.bodies.length > 1) buttons.push({ label: "Arrange", title: "Put every body back on its own orbit", run: arrangeAll });
       }
+      if (!b && !only) {
+        const have = layersPresent();
+        if (have.length) buttons.push({ label: layersOpen.open ? "Done" : "Layers", title: layersOpen.open ? "Close the layer list" : "Choose what the sky draws", run: () => { layersOpen.open = !layersOpen.open; controls(); } });
+        if (layersOpen.open) for (const [key, name] of have) buttons.push({ label: `${name} ${hidden.has(key) ? "off" : "on"}`, title: hidden.has(key) ? `Show the ${name.toLowerCase()}` : `Hide the ${name.toLowerCase()}`, run: () => { hidden.has(key) ? hidden.delete(key) : hidden.add(key); for (const o of model.children) if (o.userData.layer === key) o.visible = !hidden.has(key); controls(); invalidate(); } });
+      }
       if (motion) buttons.push({ label: `Speed ${pace}×`, title: "Change how fast the sky moves", run: () => { pace = SPEEDS[(SPEEDS.indexOf(pace) + 1) % SPEEDS.length]; controls(); } });
       if (motion) buttons.push({ label: paused ? "Play" : "Pause", title: paused ? "Let the sky move" : "Hold the sky still", run: () => { paused = !paused; controls(); invalidate(); } });
       if (last) buttons.unshift({ label: "Undo", title: "Put it back", run: () => { const { undo } = last; last = null; undo(); } });
       const about = only ? `${only.title}: ${plural(only.count, "note")}` : "Pick a note to open it, a body to see only its notes, or drag a body to move it";
       frame.controls({ lines: [last ? last.said : about], buttons });
     }
+    // the layers this sky has something to draw for
+    const layersPresent = () => [["grid", "Grid"], ["orbits", "Orbits"], ["trails", "Trails"], ["comets", "Comets"], ["belt", "Belt"], ["nebula", "Nebula"], ["wormholes", "Wormholes"]]
+      .filter(([k]) => (model || { children: [] }).children.some(o => o.userData.layer === k));
     function pick(id) { focus = id === focus ? null : id; last = adding = null; populating = false; draw(); invalidate(); }
     // what the host proposes that the sky has no body for yet
     const proposed = () => (given.proposals || []).filter(p => !L.asked.some(b => b.type === p.type && JSON.stringify(b.target) === JSON.stringify(p.target)));
@@ -1042,7 +1053,7 @@ export const cosmos = {
           const at = (id, p, r) => { const q = project(stage, stage3(p)); return q && { id, x: q.x, y: q.y, r: r * SCALE * q.px }; };
           return { width, ...room, spots: [...L.bodies.map(b => at(b.id, bodyAt(L, b.id), BODY_R[b.type] || 0)), L.cloud && at("cloud", L.cloud.p, L.cloud.r / 2)].filter(Boolean), count: L.bodies.length + (L.cloud ? 1 : 0) };
         },
-        pace: () => pace, rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
+        pace: () => pace, layers: () => layersPresent().map(([k]) => [k, model.children.filter(o => o.userData.layer === k).every(o => o.visible)]), rings, moons: () => (moonMesh ? moonMesh.count : 0), layout: () => L, focus: () => focus, pick, dip, suns, worlds, holes, falls, gas, rocks, comets, worms, trails, chosen: () => { const w = offer(); return w && { id: w.id, from: w.from, to: w.to, why: w.why || "Suggested by the analysis" }; }, step: frames => { step(L, frames); invalidate(); } },
       tick(t, dt) {
         if (paused || over || held) return;
         step(L, dt * PACE * pace);

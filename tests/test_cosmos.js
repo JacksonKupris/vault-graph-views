@@ -477,6 +477,16 @@ try {
     const fast = await moved();
     ok(slow > 0 && fast > slow * 2.5, `at 4× the sky moves faster than at 1× (${slow.toFixed(2)} then ${fast.toFixed(2)})`);
     for (const next of ["Speed 0.25×", "Speed 0.5×", "Speed 1×"]) { await press(); same("it goes round", await label(), next); }
+    // layers: each thing the sky draws can be switched off and on, and switching it off hides it in the picture
+    const btn = text => ev(`(() => { const b = [...window.__el.querySelectorAll(".vgv-controls button")].find(b => b.textContent.trim() === ${JSON.stringify(text)}); if (b) b.click(); return !!b; })()`);
+    const layer = k => ev(`(window.__m.api.layers().find(l => l[0] === ${JSON.stringify(k)}) || [])[1]`);
+    ok(await btn("Layers"), "a Layers button is offered");
+    same("the grid is drawn at first", await layer("grid"), true);
+    ok(await btn("Grid on"), "Grid is listed as on");
+    same("pressing it hides the grid", await layer("grid"), false);
+    ok(await btn("Grid off") && (await layer("grid")) === true, "and pressing again shows it");
+    ok(await btn("Orbits on") && (await layer("orbits")) === false && (await layer("grid")) === true, "each layer is switched on its own");
+    ok(await btn("Done") && !(await btn("Orbits off")), "Done closes the list");
     await ev("window.__m.dispose(); window.__el.remove()");
     await page.mount("cosmos"); await page.drawn();
   }
