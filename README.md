@@ -1,5 +1,7 @@
 # vault-graph-views
 
+> **Moved 2026-12-08.** This code now lives in the `views/` folder of [obsidian-graph](https://github.com/JacksonKupris/obsidian-graph). Change it there; this repository only keeps the history.
+
 The graphs for [Vault Graph](https://github.com/JacksonKupris/obsidian-graph): one three.js renderer and every graph, as a library. It takes graph data and draws it; it knows nothing about Obsidian.
 
 Two hosts load the same build:
