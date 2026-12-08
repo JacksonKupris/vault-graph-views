@@ -158,6 +158,8 @@ const NIGHT = {
   // at night each district is edged in its colour, so the town still reads from above
   awnings: ["#f472b6", "#22d3ee", "#facc15"], kerb: 0.85, tint: 0.7,
 };
+// a district's name takes its colour, pulled toward the theme's text so it reads on the label in light and dark
+export const districtInk = (color, theme) => "#" + mix(color, theme.fg, new Color(theme.bg).getHSL({}).l < 0.5 ? 0.45 : 0.75).getHexString();
 const lookOf = inputs => (inputs && inputs.night ? NIGHT : DAY);
 const words = (look, plan) => ({
   stat: s => `${plural(s.towers, "building")} · ${s.fresh} new this week · tallest: ${s.tallest}`,
@@ -419,7 +421,7 @@ export const city = {
         }
       }
       arcs.geometry.setAttribute("position", new Float32BufferAttribute(pts, 3)); arcs.visible = pts.length > 0;
-      const labels = L.districts.map((d, i) => ({ d, i })).filter(x => only == null || only === x.i).map(({ d }) => ({ text: clip(d.name, 28) + (d.moc ? "" : " · no map"), at: d.nameAt, color: mix(theme.palette[d.cluster % theme.palette.length], "#ffffff", 0.45).getStyle(), dy: 12 }));
+      const labels = L.districts.map((d, i) => ({ d, i })).filter(x => only == null || only === x.i).map(({ d }) => ({ text: clip(d.name, 28) + (d.moc ? "" : " · no map"), at: d.nameAt, color: districtInk(theme.palette[d.cluster % theme.palette.length], theme), dy: 12 }));
       if (L.market && only == null) labels.push({ text: `No topic · ${plural(L.market.notes, "note")}`, at: [L.market.x, 0, L.market.z + L.market.deep / 2], dy: 12 });
       if (!f) for (const t of marked.filter(t => only == null || t.d === only)) labels.unshift({ text: clip(name(t), 28), at: [t.x, t.h + crownOf(t) + SPIRE + 0.4, t.z], strong: true, stack: true, color: mix(CRANE, theme.fg, darkTheme ? 0.55 : 0.75).getStyle(), dy: -8, run: () => open(t.n.id), title: `Open ${name(t)}` });
       if (f) { const t = byId.get(f); labels.unshift({ text: clip(name(t), 34), at: [t.x, t.h, t.z], strong: true, dy: -18, run: () => open(f), title: `Open ${name(t)}` }); }

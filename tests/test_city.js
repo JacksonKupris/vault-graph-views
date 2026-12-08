@@ -3,7 +3,7 @@
 // picks it without opening it, a real click opens a note, and Day / Night changes the look and nothing else.
 //   node tests/test_city.js [--shots dir]
 import { checks, openDev, skip } from "./kit.js";
-import { cityLayout, PITCH } from "../src/scenes/city.js";
+import { cityLayout, PITCH, districtInk } from "../src/scenes/city.js";
 import { PLANS, inPoly, offLine, corners } from "../src/townplans.js";
 
 const NAME = "city", { ok, same, done } = checks(NAME);
@@ -14,6 +14,14 @@ const N = (id, extra) => ({ id, name: id, cluster: 0, folder: "Notes", outlinks:
 const nodes = [N("a", { inlinks: 9 }), N("b", { inlinks: 3, born: day(2) }), N("c", { born: day(5) }), N("old", { born: undefined }), N("d", { cluster: 1, inlinks: 1, born: day(8) }), N("m0", { moc: true, born: day(1) })];
 const clusters = [{ id: 0, name: "Zero", label: "Zero", size: 4 }, { id: 1, name: "One", label: "One", size: 1 }];
 const data = { nodes, links: [], clusters, wanted: [], quality: { stale_days: 180 } };
+
+// a district's name is readable on its label (the theme's background behind it), in a light theme as in a dark one
+const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+for (const [name, theme] of [["light", { bg: "#fffcf0", fg: "#100f0f" }], ["dark", { bg: "#100f0f", fg: "#cecdc3" }]]) {
+  const faint = ["#4385be", "#d0a215", "#879a39", "#d14d41", "#8b7ec8", "#3aa99f", "#ffffff", "#ffe066"].map(c => ratio(districtInk(c, theme), theme.bg)).filter(r => r < 3);
+  same(`${name}: every district name is at least 3:1 on its label`, faint.map(r => r.toFixed(2)), []);
+}
 
 const L = cityLayout(data, { now: NOW }), by = id => L.towers.find(t => t.n.id === id);
 same("the topic's map is a town hall", by("m0").kind, "hall");
